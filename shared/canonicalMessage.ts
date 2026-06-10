@@ -1,0 +1,59 @@
+/**
+ * Canonical signed-message format — SHARED by client and server.
+ *
+ * The Ed25519 signature must cover the request in a way that BOTH sides
+ * reconstruct identically, otherwise either (a) legitimate requests fail to
+ * validate, or (b) parts of the request (body, query string) escape the
+ * signature and can be tampered with by a MITM. The audit found exactly this:
+ * the client signed `method:fullUrl:body` while the server validated
+ * `method:pathname` (no query, no body).
+ *
+ * Canonical form: `METHOD:pathname+search:body`
+ *  - METHOD uppercased
+ *  - pathname + search (query string) — host is intentionally EXCLUDED, since it
+ *    varies by proxy/origin and is not security-relevant to the route identity
+ *  - body serialized deterministically (string as-is; object via JSON.stringify)
+ *
+ * Keep this the single source of truth — never reconstruct the message ad hoc.
+ */
+
+/** Normalize any URL/path string to `pathname + search` (no host). */
+export function toPathWithQuery(url: string): string {
+  try {
+    // Absolute URL → take path+query only.
+    const u = new URL(url)
+    return u.pathname + u.search
+  } catch {
+    // Relative path: parse against a dummy base to split path/query safely.
+    try {
+      const u = new URL(url, 'http://_')
+      return u.pathname + u.search
+    } catch {
+      return url // last resort: use as-is
+    }
+  }
+}
+
+/** Serialize a request body deterministically for signing. */
+export function serializeBody(body?: unknown): string {
+  if (body === undefined || body === null || body === '') return ''
+  if (typeof body === 'string') return body
+  try {
+    return JSON.stringify(body)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Build the canonical message both sides sign/verify.
+ * @param method HTTP method
+ * @param url    full URL or relative path (will be reduced to path+query)
+ * @param body   request body (string or JSON-serializable), optional
+ */
+export function canonicalMessage(method: string, url: string, body?: unknown): string {
+  const m = (method || 'GET').toUpperCase()
+  const pathQuery = toPathWithQuery(url)
+  const b = serializeBody(body)
+  return b ? `${m}:${pathQuery}:${b}` : `${m}:${pathQuery}`
+}

@@ -11,6 +11,7 @@
 
 import { ed25519 } from '@noble/curves/ed25519'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
+import { canonicalMessage } from '../shared/canonicalMessage'
 
 export interface KeyPair {
   publicKey: string
@@ -112,7 +113,7 @@ export class CryptoAuthClient {
 
     // Preparar dados de autenticação
     const timestamp = Date.now()
-    const nonce = this.generateNonce()
+    const nonce = this.nextCounter()
     const message = this.buildMessage(fetchOptions.method || 'GET', url, fetchOptions.body)
     const signature = this.signMessage(message, timestamp, nonce)
 
@@ -227,29 +228,43 @@ export class CryptoAuthClient {
   }
 
   /**
-   * Construir mensagem para assinatura
+   * Construir mensagem para assinatura (formato canônico compartilhado com o
+   * servidor — inclui method, path+query e body). Ver shared/canonicalMessage.ts.
    */
   private buildMessage(method: string, url: string, body?: BodyInit | null): string {
-    let message = `${method}:${url}`
-
-    if (body) {
-      if (typeof body === 'string') {
-        message += `:${body}`
-      } else {
-        message += `:${JSON.stringify(body)}`
-      }
-    }
-
-    return message
+    return canonicalMessage(method, url, body as unknown)
   }
 
   /**
-   * Gerar nonce aleatório
+   * Gerar o próximo nonce monotônico (counter estritamente crescente).
+   *
+   * O servidor valida via sliding window por chave pública, então o counter
+   * precisa só crescer. Para sobreviver a um reset de storage (ex.: memory
+   * storage após reload) sem o servidor rejeitar por "counter <= highest",
+   * o valor inicial é ancorado em Date.now() (ms): qualquer nova sessão começa
+   * acima de counters passados. Persiste o último valor para garantir
+   * monotonicidade dentro da mesma sessão/storage.
    */
-  private generateNonce(): string {
-    const bytes = new Uint8Array(16)
-    crypto.getRandomValues(bytes)
-    return bytesToHex(bytes)
+  private nextCounter(): string {
+    const KEY = this.STORAGE_KEY + ':counter'
+    const read = (): number => {
+      try {
+        const raw = this.storage instanceof Map ? this.storage.get(KEY) : this.storage.getItem(KEY)
+        const n = raw ? parseInt(raw, 10) : NaN
+        return Number.isFinite(n) ? n : NaN as unknown as number
+      } catch { return NaN as unknown as number }
+    }
+    const prev = read()
+    // Counter DENSO (incremento de 1) para a janela deslizante do servidor tolerar
+    // requests concorrentes fora de ordem. O tempo é usado só como PISO de
+    // inicialização (1ª request ou após reset de storage), ancorando acima de
+    // counters de sessões passadas — depois disso, +1 puro.
+    const next = Number.isFinite(prev) ? prev + 1 : Date.now()
+    try {
+      if (this.storage instanceof Map) this.storage.set(KEY, String(next))
+      else this.storage.setItem(KEY, String(next))
+    } catch { /* best-effort persistence */ }
+    return String(next)
   }
 
   /**
