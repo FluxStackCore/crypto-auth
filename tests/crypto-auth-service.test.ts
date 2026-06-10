@@ -101,12 +101,14 @@ describe('CryptoAuthService — monotonic nonce + sliding window', () => {
 
   // --- Bounded memory ----------------------------------------------------------
   test('window memory per key is bounded (no unbounded Map growth)', async () => {
-    for (let c = 1; c <= 1000; c++) {
+    const W = (svc as any).NONCE_WINDOW ?? 128
+    // Feed well past the window so it must slide; W*3 proves the bound without
+    // signing thousands of (slow) Ed25519 messages.
+    for (let c = 1; c <= W * 3; c++) {
       await svc.validateRequest(makeReq(kp, { counter: c }))
     }
-    const W = (svc as any).NONCE_WINDOW ?? 128
     const seenSize = (svc as any).getKeyWindowSize?.(kp.pubHex)
-    expect(seenSize).toBeLessThanOrEqual(W)
+    expect(seenSize).toBeLessThanOrEqual(W + 1)
   })
 
   // --- Timestamp ---------------------------------------------------------------

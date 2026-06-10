@@ -11,7 +11,7 @@
 
 import { ed25519 } from '@noble/curves/ed25519'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
-import { canonicalMessage } from '../shared/canonicalMessage'
+import { canonicalMessage, LIVE_AUTH_MESSAGE } from '../shared/canonicalMessage'
 
 export interface KeyPair {
   publicKey: string
@@ -204,6 +204,27 @@ export class CryptoAuthClient {
     }
 
     return this.keys.privateKey
+  }
+
+  /**
+   * Gerar credenciais para o handshake de Live Components (WebSocket).
+   *
+   * Diferente de um request HTTP, não há method/url/body — então assinamos a
+   * mensagem fixa de handshake (LIVE_AUTH_MESSAGE) junto com timestamp + counter
+   * monotônico. O servidor (CryptoAuthLiveProvider) valida via sliding window.
+   * Passe o objeto retornado como `credentials` ao conectar o Live client.
+   */
+  getLiveAuthCredentials(): { publicKey: string; signature: string; timestamp: number; nonce: string } {
+    if (!this.keys) {
+      this.initialize()
+    }
+    if (!this.keys) {
+      throw new Error('Chaves não inicializadas')
+    }
+    const timestamp = Date.now()
+    const nonce = this.nextCounter()
+    const signature = this.signMessage(LIVE_AUTH_MESSAGE, timestamp, nonce)
+    return { publicKey: this.keys.publicKey, signature, timestamp, nonce }
   }
 
   /**

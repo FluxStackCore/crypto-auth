@@ -10,6 +10,7 @@ import type {
   LiveAuthContext,
 } from '@fluxstack/live'
 import { AuthenticatedContext, ANONYMOUS_CONTEXT } from '@fluxstack/live'
+import { LIVE_AUTH_MESSAGE } from '../shared/canonicalMessage'
 
 export class CryptoAuthLiveProvider implements LiveAuthProvider {
   readonly name = 'crypto-auth'
@@ -22,16 +23,21 @@ export class CryptoAuthLiveProvider implements LiveAuthProvider {
   async authenticate(credentials: LiveAuthCredentials): Promise<LiveAuthContext | null> {
     const { publicKey, signature, timestamp, nonce } = credentials
 
-    // Sem credenciais crypto = não autenticado
-    if (!publicKey || !signature) {
+    // Exige todas as credenciais: a assinatura precisa cobrir timestamp+nonce
+    // reais (anti-replay). Defaults silenciosos (timestamp=Date.now(), nonce='')
+    // desabilitariam a proteção de replay — por isso são rejeitados.
+    if (!publicKey || !signature || typeof timestamp !== 'number' || !nonce) {
       return null
     }
 
     const result = await this.authService.validateRequest({
       publicKey: publicKey as string,
-      timestamp: (timestamp as number) || Date.now(),
-      nonce: (nonce as string) || '',
+      timestamp: timestamp as number,
+      nonce: nonce as string,
       signature: signature as string,
+      // O client assina a mensagem fixa de handshake (não um request HTTP), então
+      // uma assinatura de Live não é intercambiável com uma de request.
+      message: LIVE_AUTH_MESSAGE,
     })
 
     if (!result.success || !result.user) {

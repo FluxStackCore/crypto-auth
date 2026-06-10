@@ -17,6 +17,17 @@
  * Keep this the single source of truth — never reconstruct the message ad hoc.
  */
 
+/**
+ * Fixed message signed during the Live Components (WebSocket) handshake.
+ *
+ * Unlike an HTTP request there is no method/url/body to bind, so the client
+ * signs this constant purpose string together with timestamp+nonce. Using a
+ * distinct, non-empty message means a Live-auth signature is NOT interchangeable
+ * with an HTTP-request signature (which is `METHOD:path...`), and the
+ * timestamp+nonce still provide anti-replay via the server's sliding window.
+ */
+export const LIVE_AUTH_MESSAGE = 'LIVE:auth'
+
 /** Normalize any URL/path string to `pathname + search` (no host). */
 export function toPathWithQuery(url: string): string {
   try {
