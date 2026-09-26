@@ -82,14 +82,15 @@ qualquer script). Prefira `memory` (some no reload, mais seguro) ou `sessionStor
 ## 6. Autorização
 
 `adminKeys` (config) lista chaves públicas admin → recebem role `admin` +
-permissões `read/write/delete`. Demais chaves: `read`. Middlewares Elysia:
+permissões `read/write/delete`. Demais chaves: `defaultPermissions` (default `read`).
+Com `allowUnregisteredKeys=false`, só `adminKeys` + `registeredKeys` são aceitas (v1.1.0). Middlewares Elysia:
 `cryptoAuthRequired`, `cryptoAuthAdmin`, `cryptoAuthOptional`, `cryptoAuthPermissions`.
 
 ## 7. Pontos de atenção / o que ainda dá pra melhorar
 
 - **Rotação de chaves do client** — hoje o par é estático por sessão; um
   `rotateKeys()` periódico limitaria o estrago de um vazamento.
-- **`rateLimitPerMinute`** existe na config mas **não é usado** no serviço — ligar.
+- **`rateLimitPerMinute`** — implementado na v1.1.0 (janela deslizante em memória, por chave; ver README).
 - **Persistência do counter** — em `memory` storage o counter reinicia a cada reload
   (ancorado no tempo, então funciona, mas não é estritamente sequencial entre sessões).
 - **Packaging** — fixado em `@fluxstack/live@0.10.0`; manter alinhado ao monorepo.

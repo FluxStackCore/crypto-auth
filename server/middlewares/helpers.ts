@@ -59,28 +59,47 @@ export function getAuthMiddleware() {
  * Extract and validate authentication from request
  * Versão SÍNCRONA para evitar problemas com Elysia
  */
-export function extractAuthHeaders(request: Request): {
+export interface AuthHeaders {
   publicKey: string
   timestamp: number
   nonce: string
   signature: string
-} | null {
-  const headers = request.headers
-  const publicKey = headers.get('x-public-key')
-  const timestampStr = headers.get('x-timestamp')
-  const nonce = headers.get('x-nonce')
-  const signature = headers.get('x-signature')
+}
 
-  if (!publicKey || !timestampStr || !nonce || !signature) {
-    return null
-  }
+/**
+ * Converte o header x-timestamp em número de forma ESTRITA: só dígitos (ms desde epoch).
+ * `parseInt` aceitaria '123abc', ' 123', '1e12' etc.
+ */
+export function parseTimestampHeader(value: string | null | undefined): number | null {
+  if (!value || !/^\d+$/.test(value)) return null
+  const n = Number(value)
+  return Number.isSafeInteger(n) ? n : null
+}
 
-  const timestamp = parseInt(timestampStr, 10)
-  if (isNaN(timestamp)) {
+/**
+ * Extrai os headers de autenticação a partir de um getter genérico
+ * (usado tanto com `Headers` quanto com um objeto `Record<string, string>`).
+ */
+export function parseAuthHeaders(get: (name: string) => string | null | undefined): AuthHeaders | null {
+  const publicKey = get('x-public-key')
+  const nonce = get('x-nonce')
+  const signature = get('x-signature')
+  const timestamp = parseTimestampHeader(get('x-timestamp'))
+
+  if (!publicKey || !nonce || !signature || timestamp === null) {
     return null
   }
 
   return { publicKey, timestamp, nonce, signature }
+}
+
+export function extractAuthHeaders(request: Request): AuthHeaders | null {
+  return parseAuthHeaders(name => request.headers.get(name))
+}
+
+/** Lê o body cru sem consumir o stream original (clone). Métodos sem body → ''. */
+export async function readRawBody(request: Request): Promise<string> {
+  try { return await request.clone().text() } catch { return '' }
 }
 
 /**
@@ -114,8 +133,7 @@ export async function validateAuthSync(request: Request, logger?: Logger): Promi
     const authService = getAuthService()
     // Read the body without consuming the original stream (clone), so the route
     // handler can still read it. Methods without a body yield ''.
-    let body = ''
-    try { body = await request.clone().text() } catch { body = '' }
+    const body = await readRawBody(request)
     const message = buildMessage(request, body)
 
     const result = await authService.validateRequest({

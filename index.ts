@@ -9,6 +9,7 @@
 export { cryptoAuthConfig, type CryptoAuthConfig } from './config'
 export {
   CryptoAuthService,
+  createCryptoAuthService,
   AuthMiddleware,
   CryptoAuthLiveProvider,
   cryptoAuthRequired,
@@ -23,6 +24,7 @@ export {
 export type {
   AuthResult,
   CryptoAuthConfig as CryptoAuthServiceConfig,
+  CryptoAuthServiceFactoryConfig,
   AuthMiddlewareConfig,
   AuthMiddlewareResult,
   RequestContext,

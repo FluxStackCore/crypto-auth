@@ -5,6 +5,11 @@
 
 import type { CryptoAuthService } from './CryptoAuthService'
 import { canonicalMessage } from '../shared/canonicalMessage'
+import {
+    buildMessage as buildRequestMessage,
+    parseAuthHeaders,
+    readRawBody,
+} from './middlewares/helpers'
 
 export interface Logger {
     debug(message: string, meta?: any): void
@@ -31,6 +36,18 @@ export interface RequestContext {
     path: string
     method: string
     headers: Record<string, string>
+    /**
+     * Request original. Quando presente, a mensagem é montada pelo MESMO helper dos
+     * middlewares Elysia (path+query da URL + body cru lido de um clone).
+     */
+    request?: Request
+    /** Body cru (string exatamente como recebida). Preferido sobre `body`. */
+    rawBody?: string
+    /**
+     * @deprecated Body já parseado. Re-serializar com JSON.stringify pode divergir do que o
+     * client assinou (espaços, ordem de chaves). Passe `rawBody` ou `request`.
+     * Só é usado como fallback quando nenhum dos dois é fornecido.
+     */
     body?: any
 }
 
@@ -72,7 +89,7 @@ export class AuthMiddleware {
                 timestamp: authHeaders.timestamp,
                 nonce: authHeaders.nonce,
                 signature: authHeaders.signature,
-                message: this.buildMessage(context)
+                message: await this.buildMessage(context)
             })
 
             if (!validationResult.success) {
@@ -117,39 +134,29 @@ export class AuthMiddleware {
     /**
      * Extrair headers de autenticação
      */
-    private extractAuthHeaders(headers: Record<string, string>): {
-        publicKey: string
-        timestamp: number
-        nonce: string
-        signature: string
-    } | null {
-        const publicKey = headers['x-public-key']
-        const timestampStr = headers['x-timestamp']
-        const nonce = headers['x-nonce']
-        const signature = headers['x-signature']
-
-        if (!publicKey || !timestampStr || !nonce || !signature) {
-            return null
-        }
-
-        const timestamp = parseInt(timestampStr, 10)
-        if (isNaN(timestamp)) {
-            return null
-        }
-
-        return {
-            publicKey,
-            timestamp,
-            nonce,
-            signature
-        }
+    private extractAuthHeaders(headers: Record<string, string>) {
+        // Mesmo parser dos middlewares Elysia (timestamp validado com /^\d+$/).
+        return parseAuthHeaders(name => headers[name])
     }
 
     /**
-     * Construir mensagem para assinatura
+     * Construir mensagem para assinatura — sempre sobre o body CRU, igual aos
+     * middlewares Elysia (`middlewares/helpers.ts`).
      */
-    private buildMessage(context: RequestContext): string {
-        // Formato canônico compartilhado com o client (method:path+query:body).
+    private async buildMessage(context: RequestContext): Promise<string> {
+        if (context.request) {
+            const raw = context.rawBody ?? await readRawBody(context.request)
+            return buildRequestMessage(context.request, raw)
+        }
+        if (context.rawBody !== undefined) {
+            return canonicalMessage(context.method, context.path, context.rawBody)
+        }
+        if (context.body !== undefined && typeof context.body !== 'string') {
+            this.logger?.warn('AuthMiddleware: body parseado sem rawBody — a re-serialização pode não bater com a assinatura', {
+                path: context.path,
+            })
+        }
+        // Fallback legado (body string é usado como está; objeto é re-serializado).
         return canonicalMessage(context.method, context.path, context.body)
     }
 

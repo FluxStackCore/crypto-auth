@@ -4,6 +4,10 @@
 
 export { CryptoAuthService } from './CryptoAuthService'
 export type { AuthResult, CryptoAuthConfig } from './CryptoAuthService'
+export { createCryptoAuthService } from './createCryptoAuthService'
+export type { CryptoAuthServiceFactoryConfig } from './createCryptoAuthService'
+export { RateLimiter } from './RateLimiter'
+export type { RateLimiterOptions } from './RateLimiter'
 
 export { AuthMiddleware } from './AuthMiddleware'
 export type { AuthMiddlewareConfig, AuthMiddlewareResult, RequestContext } from './AuthMiddleware'
