@@ -1,11 +1,12 @@
 # @fluxstack/plugin-crypto-auth
 
-Autenticação **Ed25519** para FluxStack, sem sessões: a chave privada fica no browser e cada
-request é assinado (`publicKey:timestamp:nonce:METHOD:path+query:body`, com `:` da URL como `%3A`). O servidor valida a
-assinatura, o drift de tempo e um nonce monotônico com janela deslizante (anti-replay).
+**Login sem senha e sem sessão: o navegador assina cada pedido.**
 
-Especificação completa (formato da mensagem, handshake Live, storage da chave, autorização):
-**[SPEC.md](./SPEC.md)**.
+O usuário tem um par de chaves Ed25519. A privada fica no navegador e nunca é enviada; o servidor recebe a pública e confere a assinatura. Não há senha para vazar nem tabela de sessões para manter.
+
+Feito para [FluxStack](https://github.com/FluxStackCore/FluxStack) e para qualquer app [Elysia](https://elysiajs.com). Também autentica Live Components.
+
+> Leia as [limitações de segurança](#limitações-de-segurança) antes de usar em produção. A principal: no padrão, **qualquer chave válida entra**.
 
 ## Instalação
 
@@ -15,62 +16,96 @@ bun add @fluxstack/plugin-crypto-auth @fluxstack/config @fluxstack/live elysia @
 
 `react` só é necessário para os componentes de `@fluxstack/plugin-crypto-auth/client`.
 
-## Uso rápido
+## Uso
+
+No servidor:
 
 ```ts
-import { cryptoAuthConfig, createCryptoAuthService, cryptoAuthRequired } from '@fluxstack/plugin-crypto-auth'
+import { Elysia } from 'elysia'
+import {
+  createCryptoAuthService,
+  cryptoAuthConfig,
+  cryptoAuthRequired,
+  getCryptoAuthUser,
+} from '@fluxstack/plugin-crypto-auth'
 
-const service = createCryptoAuthService(cryptoAuthConfig, logger)
-;(globalThis as any).cryptoAuthService = service   // usado pelos middlewares Elysia
+// Os middlewares encontram o serviço por aqui.
+Object.assign(globalThis, { cryptoAuthService: createCryptoAuthService(cryptoAuthConfig) })
 
-app.use(cryptoAuthRequired()).post('/api/items', handler)
+const app = new Elysia()
+  .get('/api/status', () => 'aberta')
+  .use(cryptoAuthRequired()) // vale para as rotas registradas depois desta linha
+  .get('/api/perfil', ({ request }) => ({ chave: getCryptoAuthUser(request)?.publicKey }))
+  .listen(3000)
 ```
 
-Se usar `AuthMiddleware` direto, passe o **body cru** (`rawBody`) ou o `request` original —
-nunca só o body parseado.
+No navegador, troque `fetch` pelo do cliente:
 
-## Configuração (env)
+```ts
+import { CryptoAuthClient } from '@fluxstack/plugin-crypto-auth/client'
 
-| Variável | Default | Descrição |
+const auth = new CryptoAuthClient() // cria o par de chaves
+const resposta = await auth.fetch('/api/perfil') // vai assinado
+```
+
+| Middleware | Deixa passar |
+|---|---|
+| `cryptoAuthRequired()` | Quem assinou |
+| `cryptoAuthAdmin()` | Chaves de `CRYPTO_AUTH_ADMIN_KEYS` |
+| `cryptoAuthPermissions(['write'])` | Quem tem todas as permissões da lista |
+| `cryptoAuthOptional()` | Todos, e identifica quem assinou |
+
+Se usar o `AuthMiddleware` direto, passe o **corpo cru** (`rawBody`) ou o `request` original, nunca só o corpo já interpretado: é ele que foi assinado.
+
+### A chave do usuário
+
+O cliente guarda a chave em memória, e um reload cria outra. Para mantê-la, use `new CryptoAuthClient({ storage: 'sessionStorage' })` ou deixe o usuário levar a sua com `exportPrivateKey()` e `importPrivateKey()`. `clearKeys()` é o logout.
+
+### Live Components
+
+No servidor, registre `new CryptoAuthLiveProvider(service)` com `liveServer.useAuth(...)`; em um projeto FluxStack, com `registerAuthProvider(...)` de `@core/server/live`. No navegador, autentique a conexão com as credenciais de `auth.getLiveAuthCredentials()`.
+
+## O que é assinado
+
+```text
+publicKey:timestamp:nonce:METHOD:path+query:body
+```
+
+Os `:` da URL entram como `%3A`. O servidor confere a assinatura, a idade do pedido e o nonce, um número que só cresce, com uma janela para os que chegam fora de ordem. Um pedido copiado não é aceito de novo.
+
+O formato completo, o handshake dos Live Components, o armazenamento da chave e a autorização estão no **[SPEC.md](./SPEC.md)**.
+
+## Configuração
+
+| Variável | Padrão | Para que serve |
 |---|---|---|
-| `CRYPTO_AUTH_MAX_TIME_DRIFT` | `300000` | Idade máxima do timestamp (ms) |
-| `CRYPTO_AUTH_ADMIN_KEYS` | `[]` | Chaves admin (`admin`, `read`, `write`, `delete`) |
-| `CRYPTO_AUTH_RATE_LIMIT` | `100` | Requests autenticados/min por chave (0 = off) |
-| `CRYPTO_AUTH_ALLOW_UNREGISTERED_KEYS` | `true` | Aceitar qualquer chave válida |
-| `CRYPTO_AUTH_REGISTERED_KEYS` | `[]` | Chaves aceitas quando o item acima é `false` |
-| `CRYPTO_AUTH_DEFAULT_PERMISSIONS` | `read` | Permissões de chaves não-admin |
-| `CRYPTO_AUTH_SESSION_TIMEOUT`, `CRYPTO_AUTH_NONCE_LENGTH` | — | **Deprecadas**, sem efeito |
+| `CRYPTO_AUTH_ALLOW_UNREGISTERED_KEYS` | `true` | Aceita qualquer chave válida |
+| `CRYPTO_AUTH_REGISTERED_KEYS` | `[]` | Chaves aceitas quando a opção acima é `false` |
+| `CRYPTO_AUTH_ADMIN_KEYS` | `[]` | Chaves com `admin`, `read`, `write` e `delete` |
+| `CRYPTO_AUTH_DEFAULT_PERMISSIONS` | `read` | Permissões das demais chaves |
+| `CRYPTO_AUTH_MAX_TIME_DRIFT` | `300000` | Idade máxima de um pedido, em ms |
+| `CRYPTO_AUTH_RATE_LIMIT` | `100` | Pedidos autenticados por minuto e por chave; `0` desliga |
 
-## Limitações de segurança (leia antes de usar em produção)
+`CRYPTO_AUTH_SESSION_TIMEOUT` e `CRYPTO_AUTH_NONCE_LENGTH` estão obsoletas e não têm efeito.
 
-- **Autenticado ≠ identificado.** Uma assinatura válida prova apenas a **posse** de uma chave
-  privada. Qualquer pessoa gera um par novo em milissegundos; com `allowUnregisteredKeys=true`
-  (default) toda chave nova vira um usuário com `defaultPermissions`. Para controle de acesso
-  real use `adminKeys`/`registeredKeys` + `allowUnregisteredKeys=false`, ou associe a chave a
-  uma conta no seu domínio.
-- **Estado anti-replay e rate limit só em memória.** Reiniciar o processo zera as janelas de
-  nonce: um request capturado nos últimos `maxTimeDrift` ms pode ser reenviado logo após o
-  restart. Com **várias instâncias** atrás de um balanceador, cada uma tem sua tabela — o mesmo
-  request pode ser aceito uma vez por instância, e o rate limit vale por instância. Mitigue com
-  `maxTimeDrift` curto e sticky sessions. Um store externo (ex.: Redis) não foi exposto porque a
-  checagem+marcação precisa ser atômica e hoje é síncrona; exigiria um compare-and-set atômico
-  (script Lua) e tornaria a validação assíncrona.
-- **Eviction.** A tabela é limitada (`maxTrackedKeys`, default 100 000). Chaves evictadas deixam
-  uma tombstone com o maior timestamp aceito, então a eviction não reabre replay; sob pressão
-  extrema o floor vira global e requests de chaves novas com timestamp antigo são rejeitados.
-- **Vários aparelhos.** A mesma chave funciona em até 8 aparelhos ou abas ao mesmo tempo. Acima
-  disso, um request que chegar atrasado pode ser recusado; o seguinte passa.
-- **Chave no browser.** Com `storage: 'localStorage'` a chave é legível por qualquer XSS. Prefira
-  `memory` ou `sessionStorage` (ver SPEC §5).
-- **Sem TLS não há segurança.** A assinatura protege integridade, não confidencialidade.
+## Limitações de segurança
 
-## Testes
+- **Autenticado não é identificado.** Uma assinatura válida prova só a **posse** de uma chave, e qualquer pessoa gera um par novo em milissegundos. Com `CRYPTO_AUTH_ALLOW_UNREGISTERED_KEYS=true`, que é o padrão, toda chave nova vira um usuário com as permissões padrão. Para controlar o acesso de verdade, cadastre as chaves aceitas e mude a opção para `false`, ou associe cada chave a uma conta do seu sistema.
+- **A proteção contra repetição e o limite de pedidos ficam em memória.** Reiniciar o processo zera as janelas de nonce: um pedido capturado nos últimos `CRYPTO_AUTH_MAX_TIME_DRIFT` ms pode ser reenviado logo depois. Com **várias instâncias**, cada uma tem a sua tabela: o mesmo pedido pode ser aceito uma vez em cada, e o limite vale por instância. Reduza o tempo máximo e use sticky sessions. Não há opção de guardar isso fora (Redis, por exemplo): conferir e marcar o nonce precisa ser uma operação atômica, e hoje ela é síncrona.
+- **A tabela de chaves tem limite** (`maxTrackedKeys`, 100.000 por padrão). Ao descartar uma chave, o servidor guarda o maior timestamp aceito dela, então o descarte não reabre a repetição. Sob pressão extrema esse piso passa a valer para todos, e pedidos de chaves novas com timestamp antigo são recusados.
+- **Vários aparelhos.** A mesma chave funciona em até 8 aparelhos ou abas ao mesmo tempo. Acima disso, um pedido que chegar atrasado pode ser recusado; o seguinte passa.
+- **A chave está no navegador.** Com `storage: 'localStorage'`, qualquer XSS consegue lê-la. Prefira `memory` ou `sessionStorage` (SPEC, seção 5).
+- **Sem HTTPS não há segurança.** A assinatura protege a integridade do pedido, não o sigilo.
+
+## Desenvolvimento
 
 ```bash
 bun install
-bun run test        # vitest
+bun run test
 bun run typecheck
-bun run build       # dist/, roda sozinho antes do npm publish
+bun run build       # dist/; roda sozinho antes do npm publish
 ```
 
-Licença: MIT.
+## Licença
+
+MIT
