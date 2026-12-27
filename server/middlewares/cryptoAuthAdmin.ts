@@ -3,63 +3,31 @@
  * Bloqueia requisições não autenticadas (401) ou sem privilégios admin (403)
  */
 
-import { Elysia } from 'elysia'
-import { createGuard } from './elysia-guard'
-import { validateAuthSync, type CryptoAuthUser, type Logger } from './helpers'
+import { AUTH_REQUIRED, cryptoAuthGuard } from './elysia-guard'
+import type { Logger } from './helpers'
 
 export interface CryptoAuthMiddlewareOptions {
   logger?: Logger
 }
 
-export const cryptoAuthAdmin = (options: CryptoAuthMiddlewareOptions = {}) => {
-  return new Elysia({ name: 'crypto-auth-admin' })
-    .derive(async ({ request }) => {
-      const result = await validateAuthSync(request as Request, options.logger)
+export const cryptoAuthAdmin = (options: CryptoAuthMiddlewareOptions = {}) =>
+  cryptoAuthGuard((user) => {
+    if (!user) return AUTH_REQUIRED
+    if (user.isAdmin) return undefined
 
-      if (result.success && result.user) {
-        ;(request as any).user = result.user
-      }
-
-      return {}
+    options.logger?.warn('Admin access denied', {
+      publicKey: user.publicKey.substring(0, 8) + '...',
+      permissions: user.permissions
     })
-    .use(
-      createGuard<{ request: Request & { user?: CryptoAuthUser } }>({
-        name: 'crypto-auth-admin-check',
-        check: ({ request }) => {
-          const user = request.user
-          return !!(user && user.isAdmin)
-        },
-        onFail: (set, { request }) => {
-          const user = request.user
-          const s = set as { status: number }
-
-          if (!user) {
-            s.status = 401
-            return {
-              error: {
-                message: 'Authentication required',
-                code: 'CRYPTO_AUTH_REQUIRED',
-                statusCode: 401
-              }
-            }
-          }
-
-          options.logger?.warn('Admin access denied', {
-            publicKey: user.publicKey.substring(0, 8) + '...',
-            permissions: user.permissions
-          })
-
-          s.status = 403
-          return {
-            error: {
-              message: 'Admin privileges required',
-              code: 'ADMIN_REQUIRED',
-              statusCode: 403,
-              yourPermissions: user.permissions
-            }
-          }
+    return {
+      status: 403,
+      body: {
+        error: {
+          message: 'Admin privileges required',
+          code: 'ADMIN_REQUIRED',
+          statusCode: 403,
+          yourPermissions: user.permissions
         }
-      })
-    )
-
-}
+      }
+    }
+  }, options.logger)

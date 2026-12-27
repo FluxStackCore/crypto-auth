@@ -97,9 +97,17 @@ export function extractAuthHeaders(request: Request): AuthHeaders | null {
   return parseAuthHeaders(name => request.headers.get(name))
 }
 
-/** Lê o body cru sem consumir o stream original (clone). Métodos sem body → ''. */
+/**
+ * Lê o body cru sem consumir o stream original (clone). Métodos sem body → ''.
+ *
+ * Lança se o body já foi consumido: tratá-lo como vazio aceitaria uma assinatura
+ * feita sobre '' para qualquer conteúdo.
+ */
 export async function readRawBody(request: Request): Promise<string> {
-  try { return await request.clone().text() } catch { return '' }
+  if (request.bodyUsed) {
+    throw new Error('Request body already consumed: pass the raw body to verify the signature')
+  }
+  return request.clone().text()
 }
 
 /**
@@ -113,9 +121,10 @@ export function buildMessage(request: Request, body = ''): string {
 }
 
 /**
- * Validate authentication synchronously
+ * Validate authentication synchronously. Pass `rawBody` when the request body
+ * was already consumed (e.g. parsed by the framework).
  */
-export async function validateAuthSync(request: Request, logger?: Logger): Promise<{
+export async function validateAuthSync(request: Request, logger?: Logger, rawBody?: string): Promise<{
   success: boolean
   user?: CryptoAuthUser
   error?: string
@@ -133,7 +142,7 @@ export async function validateAuthSync(request: Request, logger?: Logger): Promi
     const authService = getAuthService()
     // Read the body without consuming the original stream (clone), so the route
     // handler can still read it. Methods without a body yield ''.
-    const body = await readRawBody(request)
+    const body = rawBody ?? await readRawBody(request)
     const message = buildMessage(request, body)
 
     const result = await authService.validateRequest({

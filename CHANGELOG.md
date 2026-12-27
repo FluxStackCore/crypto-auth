@@ -1,5 +1,17 @@
 # Changelog
 
+## Não publicado
+
+### Segurança
+- **Os middlewares não protegiam nenhuma rota:** `cryptoAuthRequired`, `cryptoAuthAdmin`,
+  `cryptoAuthPermissions` e `cryptoAuthOptional` só agiam dentro do próprio plugin, e a rota do
+  app respondia 200 sem credencial. Agora valem nas rotas registradas depois do `.use()`.
+  **Atenção ao atualizar:** rotas que respondiam sem assinatura passam a dar 401/403.
+- Dois `cryptoAuthPermissions` com permissões diferentes não são mais tratados como o mesmo plugin.
+- Corpo já consumido não é mais conferido como se fosse vazio: o corpo cru é guardado antes do
+  parse, e sem ele a requisição é recusada (`readRawBody` lança).
+- Vários middlewares na mesma rota validam a assinatura uma vez só (a segunda parecia replay).
+
 ## 1.1.0 — 2026-09-26
 
 ### Segurança
