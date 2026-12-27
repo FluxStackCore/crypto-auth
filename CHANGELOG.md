@@ -1,6 +1,6 @@
 # Changelog
 
-## Não publicado
+## 1.1.0 — 2026-12-27
 
 ### Segurança
 - **Os middlewares não protegiam nenhuma rota:** `cryptoAuthRequired`, `cryptoAuthAdmin`,
@@ -11,10 +11,9 @@
 - Corpo já consumido não é mais conferido como se fosse vazio: o corpo cru é guardado antes do
   parse, e sem ele a requisição é recusada (`readRawBody` lança).
 - Vários middlewares na mesma rota validam a assinatura uma vez só (a segunda parecia replay).
-
-## 1.1.0 — 2026-09-26
-
-### Segurança
+- **Separador ambíguo na assinatura:** `:` no path ou na query é assinado como `%3A`. Antes,
+  `/pay?to=bob:100` e `/pay?to=bob` com body `100` tinham a mesma assinatura. **Atenção:** para
+  URLs com `:`, cliente e servidor precisam estar os dois na 1.1.0; as demais não mudam.
 - **Body cru unificado:** `AuthMiddleware` agora monta a mensagem assinada com o mesmo helper
   dos middlewares Elysia (`server/middlewares/helpers.ts`). Novos campos em `RequestContext`:
   `request` (usa path+query da URL e o body lido de um clone) e `rawBody`. `body` parseado
@@ -28,6 +27,13 @@
   chaves). Assinaturas inválidas não consomem cota (sem lockout por spoof da chave pública).
 - **Chaves não registradas:** novas opções `allowUnregisteredKeys` (default `true`, compat),
   `registeredKeys` e `defaultPermissions` (default `['read']`).
+
+### Corrigido
+- **Mesma chave em dois aparelhos:** o mais antigo ficava preso em "Nonce muito antigo" assim que
+  o outro fazia um request. O servidor agora acompanha uma sequência por aparelho (até 8 por chave).
+- Importar a raiz do pacote não exige mais `react`, que é opcional (só `/client` usa).
+- O pacote funciona em Node: as entradas têm JavaScript compilado em `dist/`. O Bun segue lendo o
+  TypeScript. Testes e arquivos de CI saíram do pacote publicado.
 
 ### Adicionado
 - `createCryptoAuthService(config, logger?)` — liga a config declarativa ao serviço.

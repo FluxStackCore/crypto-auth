@@ -1,11 +1,19 @@
 # @fluxstack/plugin-crypto-auth
 
 Autenticação **Ed25519** para FluxStack, sem sessões: a chave privada fica no browser e cada
-request é assinado (`publicKey:timestamp:nonce:METHOD:path+query:body`). O servidor valida a
+request é assinado (`publicKey:timestamp:nonce:METHOD:path+query:body`, com `:` da URL como `%3A`). O servidor valida a
 assinatura, o drift de tempo e um nonce monotônico com janela deslizante (anti-replay).
 
 Especificação completa (formato da mensagem, handshake Live, storage da chave, autorização):
 **[SPEC.md](./SPEC.md)**.
+
+## Instalação
+
+```bash
+bun add @fluxstack/plugin-crypto-auth @fluxstack/config @fluxstack/live elysia @noble/curves@1 @noble/hashes@1
+```
+
+`react` só é necessário para os componentes de `@fluxstack/plugin-crypto-auth/client`.
 
 ## Uso rápido
 
@@ -50,6 +58,8 @@ nunca só o body parseado.
 - **Eviction.** A tabela é limitada (`maxTrackedKeys`, default 100 000). Chaves evictadas deixam
   uma tombstone com o maior timestamp aceito, então a eviction não reabre replay; sob pressão
   extrema o floor vira global e requests de chaves novas com timestamp antigo são rejeitados.
+- **Vários aparelhos.** A mesma chave funciona em até 8 aparelhos ou abas ao mesmo tempo. Acima
+  disso, um request que chegar atrasado pode ser recusado; o seguinte passa.
 - **Chave no browser.** Com `storage: 'localStorage'` a chave é legível por qualquer XSS. Prefira
   `memory` ou `sessionStorage` (ver SPEC §5).
 - **Sem TLS não há segurança.** A assinatura protege integridade, não confidencialidade.
@@ -60,6 +70,7 @@ nunca só o body parseado.
 bun install
 bun run test        # vitest
 bun run typecheck
+bun run build       # dist/, roda sozinho antes do npm publish
 ```
 
 Licença: MIT.

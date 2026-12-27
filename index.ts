@@ -36,5 +36,5 @@ export {
   type KeyPair,
   type AuthConfig,
   type SignedRequestOptions,
-} from './client'
+} from './client/CryptoAuthClient'
 export { makeProtectedRouteCommand } from './cli/make-protected-route.command'

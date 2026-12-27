@@ -26,3 +26,5 @@ jobs:
       - name: Testes
         run: bun run test
 
+      - name: Build
+        run: bun run build

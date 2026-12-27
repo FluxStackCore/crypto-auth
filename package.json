@@ -4,14 +4,53 @@
   "description": "Ed25519 cryptographic authentication plugin for FluxStack - zero sessions, private key stays in browser",
   "type": "module",
   "exports": {
-    ".": "./index.ts",
-    "./config": "./config/index.ts",
-    "./client": "./client/index.ts",
-    "./server": "./server/index.ts",
-    "./server/*": "./server/*.ts",
-    "./cli/*": "./cli/*.ts"
+    ".": {
+      "bun": "./index.ts",
+      "types": "./index.ts",
+      "default": "./dist/index.js"
+    },
+    "./config": {
+      "bun": "./config/index.ts",
+      "types": "./config/index.ts",
+      "default": "./dist/config/index.js"
+    },
+    "./client": {
+      "bun": "./client/index.ts",
+      "types": "./client/index.ts",
+      "default": "./dist/client/index.js"
+    },
+    "./server": {
+      "bun": "./server/index.ts",
+      "types": "./server/index.ts",
+      "default": "./dist/server/index.js"
+    },
+    "./server/*": {
+      "bun": "./server/*.ts",
+      "types": "./server/*.ts",
+      "default": "./dist/server/*.js"
+    },
+    "./cli/*": {
+      "bun": "./cli/*.ts",
+      "types": "./cli/*.ts",
+      "default": "./dist/cli/*.js"
+    }
   },
+  "files": [
+    "dist",
+    "index.ts",
+    "cli",
+    "client",
+    "config",
+    "server",
+    "shared",
+    "README.md",
+    "CHANGELOG.md",
+    "SPEC.md",
+    "LICENSE"
+  ],
   "scripts": {
+    "build": "tsup",
+    "prepublishOnly": "bun run build",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
@@ -37,10 +76,14 @@
     "@noble/curves": "1.2.0",
     "@noble/hashes": "1.3.2",
     "@types/node": "^25.5.2",
-    "vitest": "^3.2.4",
-    "typescript": "^5.9.3",
+    "@types/react": "^19.1.8",
     "react": "^19.1.0",
-    "@types/react": "^19.1.8"
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "peerDependenciesMeta": {
     "react": {
