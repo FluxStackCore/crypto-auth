@@ -13,7 +13,9 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ed25519 } from '@noble/curves/ed25519'
 import { bytesToHex } from '@noble/hashes/utils'
+import { CryptoAuthClient } from '../client/CryptoAuthClient'
 import { CryptoAuthService } from '../server/CryptoAuthService'
+import { LIVE_AUTH_MESSAGE } from '../shared/canonicalMessage'
 
 function newKeypair() {
   const priv = ed25519.utils.randomPrivateKey()
@@ -94,9 +96,54 @@ describe('CryptoAuthService — monotonic nonce + sliding window', () => {
 
   test('rejects counters that fell out of the window (too old)', async () => {
     const W = (svc as any).NONCE_WINDOW ?? 128
-    expect((await svc.validateRequest(makeReq(kp, { counter: W + 50 }))).success).toBe(true)
-    // counter=1 is far below highest-W → outside window → rejected (anti-replay)
-    expect((await svc.validateRequest(makeReq(kp, { counter: 1 }))).success).toBe(false)
+    const first = makeReq(kp, { counter: 1 })
+    expect((await svc.validateRequest(first)).success).toBe(true)
+    for (const counter of [W, W + 50, W + 51]) {
+      expect((await svc.validateRequest(makeReq(kp, { counter }))).success).toBe(true)
+    }
+    // 1 já saiu da janela, e 2 foi pulado: os dois são antigos nesta sequência
+    expect((await svc.validateRequest({ ...first })).success).toBe(false)
+    expect((await svc.validateRequest(makeReq(kp, { counter: 2 }))).error).toMatch(/muito antigo/)
+  })
+
+  // --- Mesma chave em vários aparelhos ------------------------------------------
+  /** Aparelho com a chave importada; a contagem começa no relógio dele. */
+  function device() {
+    const client = new CryptoAuthClient({ autoInit: false })
+    client.importPrivateKey(bytesToHex(kp.priv))
+    return () => ({ ...client.getLiveAuthCredentials(), message: LIVE_AUTH_MESSAGE })
+  }
+
+  test('o aparelho mais antigo continua funcionando depois que outro usa a mesma chave', async () => {
+    const phone = device()
+    expect((await svc.validateRequest(phone())).success).toBe(true)
+    vi.advanceTimersByTime(10_000)
+    const laptop = device()
+    for (let i = 0; i < 5; i++) {
+      expect(await svc.validateRequest(laptop())).toMatchObject({ success: true })
+      expect(await svc.validateRequest(phone())).toMatchObject({ success: true })
+    }
+  })
+
+  test('com vários aparelhos, nenhum request aceito pode ser repetido', async () => {
+    const W = (svc as any).NONCE_WINDOW as number
+    const devices = Array.from({ length: 20 }, () => {
+      vi.advanceTimersByTime(1_000)
+      return device()
+    })
+    const captured = []
+    for (let round = 0; round < 3; round++) {
+      for (const next of devices) {
+        vi.advanceTimersByTime(5)
+        const req = next()
+        captured.push(req)
+        expect(await svc.validateRequest(req)).toMatchObject({ success: true })
+      }
+    }
+    for (const req of captured) expect((await svc.validateRequest({ ...req })).success).toBe(false)
+    // memória por chave continua limitada
+    expect(svc.getKeyWindowSize(kp.pubHex)).toBeLessThanOrEqual(8 * (W + 1))
+    expect((svc as any).windows.get(kp.pubHex).lanes.length).toBeLessThanOrEqual(8)
   })
 
   // --- Bounded memory ----------------------------------------------------------

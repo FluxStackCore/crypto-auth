@@ -52,10 +52,25 @@ export interface CryptoAuthConfig {
   maxTrackedKeys?: number
 }
 
+/**
+ * Uma sequência de counters: a de um aparelho/aba. Cada client começa a contar no
+ * próprio relógio, então a mesma chave em dois aparelhos gera duas sequências
+ * distantes. Todo counter aceito está em `seen` ou em [lowest, highest - NONCE_WINDOW];
+ * fora das faixas de todas as sequências, o counter nunca foi usado.
+ */
+interface CounterLane {
+  lowest: number
+  highest: number
+  /** Counters aceitos dentro de (highest - NONCE_WINDOW, highest]. */
+  seen: Set<number>
+  /** Maior timestamp (do client) aceito nesta sequência. */
+  maxTimestamp: number
+}
+
 /** Per-key sliding-window replay state. */
 interface NonceWindow {
-  /** Highest counter accepted so far for this key. */
-  highest: number
+  /** Uma por aparelho em uso, no máximo MAX_LANES. */
+  lanes: CounterLane[]
   /** Maior timestamp (do client) já aceito para esta chave — usado como floor ao evictar. */
   maxTimestamp: number
   /**
@@ -63,8 +78,6 @@ interface NonceWindow {
    * a janela é recriada após eviction). -Infinity quando não há histórico descartado.
    */
   minTimestamp: number
-  /** Counters accepted within [highest - NONCE_WINDOW, highest]. */
-  seen: Set<number>
   /** Server time (Date.now) of the last accepted request — for idle eviction. */
   lastSeenAt: number
 }
@@ -76,15 +89,18 @@ export class CryptoAuthService {
   /**
    * Replay defense: a monotonic counter nonce with a per-key SLIDING WINDOW
    * (like TLS/QUIC/AWS SigV4). For each public key we remember the highest
-   * counter seen and a bounded set of recently-seen counters. This accepts
-   * out-of-order concurrent requests within the window, rejects replays and
-   * stale counters, uses bounded memory (O(keys × window)), and needs no
-   * timer-based cleanup. The check+mark is synchronous (no await between them),
-   * so there is no TOCTOU race.
+   * counter seen and a bounded set of recently-seen counters, once per counter
+   * sequence (device) using the key. This accepts out-of-order concurrent
+   * requests within the window, rejects replays and stale counters, uses
+   * bounded memory (O(keys × lanes × window)), and needs no timer-based
+   * cleanup. The check+mark is synchronous (no await between them), so there is
+   * no TOCTOU race.
    */
   private windows: Map<string, NonceWindow> = new Map()
   /** Window width (counters behind `highest` still accepted). */
   private readonly NONCE_WINDOW = 128
+  /** Máximo de sequências (aparelhos) lembradas por chave; ver `openLane`. */
+  private readonly MAX_LANES = 8
   /** Cap on the number of tracked keys (anti-DoS); evict idle keys past this. */
   private readonly MAX_KEYS: number
   /** Idle keys older than this are evicted on insert pressure. */
@@ -183,11 +199,13 @@ export class CryptoAuthService {
         return { success: false, error: "Timestamp anterior ao estado anti-replay descartado (possível replay attack)" }
       }
       if (win) {
-        if (counter <= win.highest - this.NONCE_WINDOW) {
-          return { success: false, error: "Nonce muito antigo (fora da janela)" }
-        }
-        if (counter <= win.highest && win.seen.has(counter)) {
-          return { success: false, error: "Nonce já utilizado (possível replay attack)" }
+        for (const lane of win.lanes) {
+          if (lane.seen.has(counter)) {
+            return { success: false, error: "Nonce já utilizado (possível replay attack)" }
+          }
+          if (counter >= lane.lowest && counter <= lane.highest - this.NONCE_WINDOW) {
+            return { success: false, error: "Nonce muito antigo (fora da janela)" }
+          }
         }
       }
 
@@ -267,9 +285,10 @@ export class CryptoAuthService {
   }
 
   /**
-   * Record an accepted counter for a key: advance `highest`, slide the window
-   * (drop counters that fell below `highest - NONCE_WINDOW`) and add to `seen`.
-   * Synchronous and bounded — no timers, memory is O(keys × window).
+   * Record an accepted counter for a key: advance `highest` of its lane, slide
+   * the window (drop counters that fell below `highest - NONCE_WINDOW`) and add
+   * to `seen`. A counter far from every lane starts a new one.
+   * Synchronous and bounded — no timers.
    */
   private recordCounter(publicKey: string, counter: number, timestamp: number, serverNow: number): void {
     let win = this.windows.get(publicKey)
@@ -279,19 +298,40 @@ export class CryptoAuthService {
       // capturados antes da eviction continuem rejeitados após a janela ser recriada.
       const minTimestamp = this.floorFor(publicKey, serverNow)
       this.tombstones.delete(publicKey)
-      win = { highest: counter, maxTimestamp: timestamp, minTimestamp, seen: new Set([counter]), lastSeenAt: serverNow }
+      win = { lanes: [], maxTimestamp: timestamp, minTimestamp, lastSeenAt: serverNow }
       this.windows.set(publicKey, win)
-      return
     }
     win.lastSeenAt = serverNow
     if (timestamp > win.maxTimestamp) win.maxTimestamp = timestamp
-    win.seen.add(counter)
-    if (counter > win.highest) win.highest = counter
+
+    const lane = win.lanes.find(l => Math.abs(counter - l.highest) <= this.NONCE_WINDOW)
+      ?? this.openLane(win, counter, timestamp, serverNow)
+    lane.seen.add(counter)
+    if (timestamp > lane.maxTimestamp) lane.maxTimestamp = timestamp
+    if (counter < lane.lowest) lane.lowest = counter
+    if (counter > lane.highest) lane.highest = counter
     // Slide: forget counters that are now outside the window.
-    const floor = win.highest - this.NONCE_WINDOW
-    if (win.seen.size > this.NONCE_WINDOW + 1) {
-      for (const c of win.seen) if (c <= floor) win.seen.delete(c)
+    const floor = lane.highest - this.NONCE_WINDOW
+    if (lane.seen.size > this.NONCE_WINDOW + 1) {
+      for (const c of lane.seen) if (c <= floor) lane.seen.delete(c)
     }
+  }
+
+  /**
+   * Começa uma sequência nova. Esquecer uma sequência não reabre replay: se o
+   * último timestamp dela já expirou, o check de drift recusa; senão, ele vira o
+   * floor da chave.
+   */
+  private openLane(win: NonceWindow, counter: number, timestamp: number, serverNow: number): CounterLane {
+    win.lanes = win.lanes.filter(l => l.maxTimestamp >= serverNow - this.config.maxTimeDrift)
+    if (win.lanes.length >= this.MAX_LANES) {
+      const oldest = win.lanes.reduce((a, b) => (b.maxTimestamp < a.maxTimestamp ? b : a))
+      win.lanes = win.lanes.filter(l => l !== oldest)
+      win.minTimestamp = Math.max(win.minTimestamp, oldest.maxTimestamp)
+    }
+    const lane: CounterLane = { lowest: counter, highest: counter, seen: new Set(), maxTimestamp: timestamp }
+    win.lanes.push(lane)
+    return lane
   }
 
   /** Floor de timestamp para uma chave sem janela ativa (tombstone ou floor global). */
@@ -345,9 +385,9 @@ export class CryptoAuthService {
     if (removed > 0) this.logger?.debug(`Evicted ${removed} idle/oldest nonce window(s)`)
   }
 
-  /** @internal Test/diagnostic helper: size of a key's seen-window. */
+  /** @internal Test/diagnostic helper: size of a key's seen-window (all lanes). */
   getKeyWindowSize(publicKey: string): number {
-    return this.windows.get(publicKey)?.seen.size ?? 0
+    return this.windows.get(publicKey)?.lanes.reduce((sum, lane) => sum + lane.seen.size, 0) ?? 0
   }
 
   /**

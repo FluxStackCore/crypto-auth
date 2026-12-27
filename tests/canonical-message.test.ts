@@ -41,6 +41,17 @@ describe('canonicalMessage', () => {
     expect(canonicalMessage('GET', '/x', null)).toBe('GET:/x')
   })
 
+  test('":" da URL não se confunde com o separador do body', () => {
+    // Antes as duas viravam `POST:/pay?to=bob:100`: dava para mover o fim da query para o body.
+    const inQuery = canonicalMessage('POST', '/pay?to=bob:100')
+    const inBody = canonicalMessage('POST', '/pay?to=bob', '100')
+    expect(inQuery).not.toBe(inBody)
+    expect(canonicalMessage('POST', '/a:b', 'c')).not.toBe(canonicalMessage('POST', '/a', 'b:c'))
+    // só muda para URL com ":"; o body segue intacto
+    expect(inBody).toBe('POST:/pay?to=bob:100')
+    expect(inQuery).toBe('POST:/pay?to=bob%3A100')
+  })
+
   test('toPathWithQuery strips the host', () => {
     expect(toPathWithQuery('https://h.com/a/b?q=1')).toBe('/a/b?q=1')
   })

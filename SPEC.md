@@ -25,7 +25,8 @@ SERVER valida a assinatura com a pública  → "é mesmo quem diz ser?"
 Mensagem canônica assinada (cliente e servidor **idênticos** — `shared/canonicalMessage.ts`):
 
 ```
-canonical = METHOD:pathname+search:body      (host EXCLUÍDO; query e body INCLUÍDOS)
+canonical = METHOD:pathname+search:body      (host EXCLUÍDO; query e body INCLUÍDOS;
+                                              ":" em pathname+search vira "%3A")
 fullMessage = `${publicKey}:${timestamp}:${nonce}:${canonical}`
 signature   = ed25519.sign(fullMessage, privateKey)
 ```
@@ -44,16 +45,21 @@ e cleanup frágil.)
 - O `nonce` é um **counter monotônico** (inteiro crescente) por chave pública.
   - Cliente: `nextCounter()` — denso (+1), ancorado em `Date.now()` na 1ª request /
     após reset de storage (sobrevive a reset sem o servidor rejeitar).
-- Servidor (`CryptoAuthService`): por chave, mantém `{ highest, seen, lastSeenAt }`.
-  - `counter <= highest - NONCE_WINDOW` → **rejeita** (velho, fora da janela).
-  - `counter` já em `seen` → **rejeita** (replay).
-  - senão → aceita, marca, desliza a janela.
+- Servidor (`CryptoAuthService`): por chave, mantém até `MAX_LANES` **sequências**
+  `{ lowest, highest, seen, maxTimestamp }`, uma por aparelho/aba. A mesma chave em dois
+  aparelhos gera contagens distantes, e uma não pode invalidar a outra.
+  - `counter` já em `seen` de alguma sequência → **rejeita** (replay).
+  - `lowest <= counter <= highest - NONCE_WINDOW` → **rejeita** (velho, fora da janela).
+  - a até `NONCE_WINDOW` de uma sequência → aceita, marca, desliza a janela.
+  - longe de todas → nunca foi usado: aceita e abre uma sequência.
+  - Sequência descartada (limite atingido) deixa seu maior timestamp como piso da chave.
 - **Check+mark é síncrono** (sem `await` no meio) → sem race de replay concorrente.
-- **Memória O(chaves × janela)**; sem timer de cleanup; eviction de chaves ociosas.
+- **Memória O(chaves × sequências × janela)**; sem timer de cleanup; eviction de chaves ociosas.
 
 | Parâmetro | Default | Onde |
 |---|---|---|
 | `NONCE_WINDOW` | 128 | `CryptoAuthService.ts` |
+| `MAX_LANES` | 8 | idem (aparelhos simultâneos por chave) |
 | `MAX_KEYS` | 100 000 | idem (anti-DoS, evicta ociosas) |
 | `FUTURE_TOLERANCE_MS` | 2 000 | timestamp futuro além disso é rejeitado |
 | `maxTimeDrift` | 300 000 (5min) | `config` / `CRYPTO_AUTH_MAX_TIME_DRIFT` |
@@ -93,7 +99,7 @@ Com `allowUnregisteredKeys=false`, só `adminKeys` + `registeredKeys` são aceit
 - **`rateLimitPerMinute`** — implementado na v1.1.0 (janela deslizante em memória, por chave; ver README).
 - **Persistência do counter** — em `memory` storage o counter reinicia a cada reload
   (ancorado no tempo, então funciona, mas não é estritamente sequencial entre sessões).
-- **Packaging** — fixado em `@fluxstack/live@0.10.0`; manter alinhado ao monorepo.
+- **Packaging** — aceita `@fluxstack/live` 0.10 e 0.11; manter alinhado ao monorepo.
 
 ## 8. Status de segurança (auditoria 2026-06-10)
 

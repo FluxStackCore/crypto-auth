@@ -11,7 +11,9 @@
  * Canonical form: `METHOD:pathname+search:body`
  *  - METHOD uppercased
  *  - pathname + search (query string) — host is intentionally EXCLUDED, since it
- *    varies by proxy/origin and is not security-relevant to the route identity
+ *    varies by proxy/origin and is not security-relevant to the route identity.
+ *    A `:` in it is written as `%3A`, so the next `:` always starts the body:
+ *    otherwise `/pay?to=bob:100` and `/pay?to=bob` + body `100` would sign alike
  *  - body serialized deterministically (string as-is; object via JSON.stringify)
  *
  * Keep this the single source of truth — never reconstruct the message ad hoc.
@@ -64,7 +66,7 @@ export function serializeBody(body?: unknown): string {
  */
 export function canonicalMessage(method: string, url: string, body?: unknown): string {
   const m = (method || 'GET').toUpperCase()
-  const pathQuery = toPathWithQuery(url)
+  const pathQuery = toPathWithQuery(url).replace(/:/g, '%3A')
   const b = serializeBody(body)
   return b ? `${m}:${pathQuery}:${b}` : `${m}:${pathQuery}`
 }
