@@ -53,10 +53,11 @@ import { AuthProvider, useAuth } from '@fluxstack/plugin-crypto-auth/client/reac
 import { cryptoAuthRequired } from '@fluxstack/plugin-crypto-auth/server'
 import { CryptoAuthService } from '@fluxstack/plugin-crypto-auth/server/CryptoAuthService'
 import { makeProtectedRouteCommand } from '@fluxstack/plugin-crypto-auth/cli/make-protected-route.command'
+const enabled: boolean = cryptoAuthConfig.enabled // tem padrão: nunca undefined
 const key: string = new CryptoAuthClient().initialize().publicKey
 // @ts-expect-error os tipos chegam: não viraram any
 const wrong: number = new CryptoAuthClient().initialize().publicKey
-export { cryptoAuthPlugin, AuthProvider, useAuth, cryptoAuthRequired, CryptoAuthService, makeProtectedRouteCommand, cryptoAuthConfig, key, wrong }
+export { cryptoAuthPlugin, AuthProvider, useAuth, cryptoAuthRequired, CryptoAuthService, makeProtectedRouteCommand, enabled, key, wrong }
 `,
     )
     const options = { strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module, moduleResolution, types: ['node'] }

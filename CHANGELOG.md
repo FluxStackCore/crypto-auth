@@ -10,6 +10,7 @@
 - `@fluxstack/plugin-crypto-auth/client` exigia `react` instalado, mesmo para usar só o `CryptoAuthClient`.
 - O pacote traz tipos gerados (`.d.ts`). Antes o `tsc` lia o código-fonte e falhava com `moduleResolution: nodenext`.
 - `npm pack` sempre monta `dist/` antes de empacotar.
+- Pede `@fluxstack/config` 1.1 ou mais novo: os tipos gerados usam os dele.
 
 ## 1.2.0 — 2026-12-30
 
