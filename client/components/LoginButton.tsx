@@ -38,7 +38,7 @@ export const LoginButton: React.FC<LoginButtonProps> = ({
 
   const checkKeysStatus = () => {
     try {
-      const existingKeys = client.getKeys()
+      const existingKeys = client.restoreKeys()
       if (existingKeys) {
         setHasKeys(true)
         setKeys(existingKeys)

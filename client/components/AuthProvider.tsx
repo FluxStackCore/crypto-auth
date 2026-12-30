@@ -51,7 +51,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     setError(null)
 
     try {
-      const existingKeys = client.getKeys()
+      const existingKeys = client.restoreKeys()
       if (existingKeys) {
         setKeys(existingKeys)
       }
