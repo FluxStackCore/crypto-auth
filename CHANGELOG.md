@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.1
+## 1.3.0 — 2026-12-30
 
 ### Mudou
 - **Atenção:** `AuthProvider`, `useAuth`, `LoginButton`, `ProtectedRoute` e `withAuth` saíram de `/client`. Troque o
