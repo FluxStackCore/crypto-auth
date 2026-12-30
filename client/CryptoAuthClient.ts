@@ -28,6 +28,12 @@ export interface SignedRequestOptions extends RequestInit {
   skipAuth?: boolean
 }
 
+/** Um inteiro de 52 bits: duas sequências da mesma chave não se encontram. */
+function randomCounter(): number {
+  const [high = 0, low = 0] = crypto.getRandomValues(new Uint32Array(2))
+  return (high >>> 12) * 2 ** 32 + low
+}
+
 /** Os bytes que vão sair e o tipo que o `fetch` daria a eles; texto sai como JSON. */
 async function readBody(body: BodyInit | null | undefined) {
   if (body === null || body === undefined) return undefined
@@ -44,6 +50,7 @@ export class CryptoAuthClient {
   private keys: KeyPair | null = null
   private config: AuthConfig
   private storage: Storage | Map<string, string>
+  private counter?: number
   private readonly STORAGE_KEY = 'fluxstack_crypto_keys'
 
   constructor(config: AuthConfig = {}) {
@@ -73,15 +80,13 @@ export class CryptoAuthClient {
    * Inicializar (gerar ou carregar chaves)
    */
   initialize(): KeyPair {
-    // Tentar carregar chaves existentes
-    const existingKeys = this.loadKeys()
-    if (existingKeys) {
-      this.keys = existingKeys
-      return existingKeys
-    }
+    return this.restoreKeys() ?? this.createNewKeys()
+  }
 
-    // Criar novo par de chaves
-    return this.createNewKeys()
+  /** A chave em uso ou a guardada no storage; `null` se não há nenhuma. Nunca cria. */
+  restoreKeys(): KeyPair | null {
+    this.keys ??= this.loadKeys()
+    return this.keys
   }
 
   /**
@@ -244,35 +249,13 @@ export class CryptoAuthClient {
   }
 
   /**
-   * Gerar o próximo nonce monotônico (counter estritamente crescente).
-   *
-   * O servidor valida via sliding window por chave pública, então o counter
-   * precisa só crescer. Para sobreviver a um reset de storage (ex.: memory
-   * storage após reload) sem o servidor rejeitar por "counter <= highest",
-   * o valor inicial é ancorado em Date.now() (ms): qualquer nova sessão começa
-   * acima de counters passados. Persiste o último valor para garantir
-   * monotonicidade dentro da mesma sessão/storage.
+   * O próximo nonce: +1 a cada pedido, para os que chegam fora de ordem caberem na janela do
+   * servidor. A sequência é desta instância e começa num ponto sorteado: guardada no storage, a
+   * aba duplicada a copiaria e repetiria números já usados.
    */
   private nextCounter(): string {
-    const KEY = this.STORAGE_KEY + ':counter'
-    const read = (): number => {
-      try {
-        const raw = this.storage instanceof Map ? this.storage.get(KEY) : this.storage.getItem(KEY)
-        const n = raw ? parseInt(raw, 10) : NaN
-        return Number.isFinite(n) ? n : NaN as unknown as number
-      } catch { return NaN as unknown as number }
-    }
-    const prev = read()
-    // Counter DENSO (incremento de 1) para a janela deslizante do servidor tolerar
-    // requests concorrentes fora de ordem. O tempo é usado só como PISO de
-    // inicialização (1ª request ou após reset de storage), ancorando acima de
-    // counters de sessões passadas — depois disso, +1 puro.
-    const next = Number.isFinite(prev) ? prev + 1 : Date.now()
-    try {
-      if (this.storage instanceof Map) this.storage.set(KEY, String(next))
-      else this.storage.setItem(KEY, String(next))
-    } catch { /* best-effort persistence */ }
-    return String(next)
+    this.counter ??= randomCounter()
+    return String(this.counter++)
   }
 
   /**

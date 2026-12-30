@@ -1,59 +1,50 @@
-/**
- * Tests for the client monotonic counter nonce (nextCounter).
- *
- * The server validates replay via a per-key sliding window, so the client must
- * emit a strictly-increasing, DENSE counter (so concurrent out-of-order requests
- * fall within the window), persisted across calls, and anchored above past
- * sessions on a storage reset.
- */
-import { describe, test, expect } from 'vitest'
+/** O nonce do cliente: uma sequência por instância, que o servidor nunca aceita duas vezes. */
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { CryptoAuthClient } from '../client/CryptoAuthClient'
+import { CryptoAuthService } from '../server/CryptoAuthService'
+import { LIVE_AUTH_MESSAGE } from '../shared/canonicalMessage'
 
-function nextN(client: any, n: number): number[] {
-  return Array.from({ length: n }, () => Number(client.nextCounter()))
+class FakeStorage {
+  constructor(readonly items = new Map<string, string>()) {}
+  getItem = (key: string) => this.items.get(key) ?? null
+  setItem = (key: string, value: string) => void this.items.set(key, value)
+  removeItem = (key: string) => void this.items.delete(key)
 }
 
-describe('CryptoAuthClient.nextCounter — monotonic dense counter', () => {
-  test('is strictly increasing', () => {
-    const c = new CryptoAuthClient({ autoInit: false }) as any
-    const seq = nextN(c, 10)
-    for (let i = 1; i < seq.length; i++) {
-      expect(seq[i]).toBeGreaterThan(seq[i - 1])
+const tab = (storage: FakeStorage) => {
+  vi.stubGlobal('sessionStorage', storage)
+  return new CryptoAuthClient({ storage: 'sessionStorage' })
+}
+const nonces = (client: CryptoAuthClient, count: number) =>
+  Array.from({ length: count }, () => Number(client.getLiveAuthCredentials().nonce))
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('nonce do CryptoAuthClient', () => {
+  test('cresce de um em um, para pedidos fora de ordem caberem na janela do servidor', () => {
+    const [first = 0, ...rest] = nonces(new CryptoAuthClient(), 5)
+    expect(rest).toEqual([first + 1, first + 2, first + 3, first + 4])
+    expect(Number.isSafeInteger(first)).toBe(true)
+  })
+
+  test('aba duplicada e página recarregada têm a própria sequência, com a mesma chave', async () => {
+    const service = new CryptoAuthService({ maxTimeDrift: 60_000, adminKeys: [] })
+    const send = (credentials: ReturnType<CryptoAuthClient['getLiveAuthCredentials']>) =>
+      service.validateRequest({ ...credentials, message: LIVE_AUTH_MESSAGE })
+
+    const original = new FakeStorage()
+    const first = tab(original)
+    await send(first.getLiveAuthCredentials())
+    // Ao duplicar a aba, o navegador copia o sessionStorage.
+    const tabs = [first, tab(new FakeStorage(new Map(original.items))), tab(original)]
+    expect(new Set(tabs.map((client) => client.getKeys()?.publicKey)).size).toBe(1)
+
+    for (let round = 0; round < 5; round++) {
+      for (const client of tabs) {
+        const credentials = client.getLiveAuthCredentials()
+        expect((await send(credentials)).success).toBe(true)
+        expect((await send(credentials)).success).toBe(false) // copiado, nunca vale de novo
+      }
     }
-  })
-
-  test('is dense (+1 steps) after the first value', () => {
-    const c = new CryptoAuthClient({ autoInit: false }) as any
-    const seq = nextN(c, 5)
-    for (let i = 1; i < seq.length; i++) {
-      expect(seq[i] - seq[i - 1]).toBe(1)
-    }
-  })
-
-  test('persists across calls (no reset between requests)', () => {
-    const c = new CryptoAuthClient({ autoInit: false }) as any
-    const a = Number(c.nextCounter())
-    const b = Number(c.nextCounter())
-    expect(b).toBe(a + 1)
-  })
-
-  test('first value is time-anchored (above past sessions) on a fresh store', () => {
-    const c = new CryptoAuthClient({ autoInit: false }) as any
-    const first = Number(c.nextCounter())
-    // Anchored on Date.now() ms → comfortably above any small counter a previous
-    // (reset) session would have produced.
-    expect(first).toBeGreaterThan(1e12)
-  })
-
-  test('after a storage wipe, restarts ABOVE nothing-known but stays usable', () => {
-    const c = new CryptoAuthClient({ autoInit: false }) as any
-    const before = Number(c.nextCounter())
-    // Simulate storage reset (e.g. memory store lost on reload).
-    c.storage.clear?.()
-    const after = Number(c.nextCounter())
-    // New anchor is time-based again; both are valid large integers.
-    expect(Number.isInteger(after)).toBe(true)
-    expect(after).toBeGreaterThan(1e12)
-    expect(before).toBeGreaterThan(1e12)
   })
 })
