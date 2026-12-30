@@ -3,7 +3,8 @@ import { Window } from 'happy-dom'
 import { act, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { AuthProvider, CryptoAuthClient, LoginButton, useAuth, type AuthContextValue } from '../client'
+import { CryptoAuthClient } from '../client'
+import { AuthProvider, LoginButton, useAuth, type AuthContextValue } from '../client/react'
 
 let page: Window
 beforeEach(() => {

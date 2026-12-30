@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.1
+
+### Mudou
+- **Atenção:** `AuthProvider`, `useAuth`, `LoginButton`, `ProtectedRoute` e `withAuth` saíram de `/client`. Troque o
+  import por `@fluxstack/plugin-crypto-auth/client/react`.
+
+### Corrigido
+- `@fluxstack/plugin-crypto-auth/client` exigia `react` instalado, mesmo para usar só o `CryptoAuthClient`.
+- O pacote traz tipos gerados (`.d.ts`). Antes o `tsc` lia o código-fonte e falhava com `moduleResolution: nodenext`.
+- `npm pack` sempre monta `dist/` antes de empacotar.
+
 ## 1.2.0 — 2026-12-30
 
 ### Adicionado

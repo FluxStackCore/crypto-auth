@@ -14,7 +14,7 @@ Feito para [FluxStack](https://github.com/FluxStackCore/FluxStack) e para qualqu
 bun add @fluxstack/plugin-crypto-auth @fluxstack/config @fluxstack/live elysia @noble/curves@1 @noble/hashes@1
 ```
 
-`react` só é necessário para os componentes de `@fluxstack/plugin-crypto-auth/client`.
+`react` só é necessário para os componentes, em `@fluxstack/plugin-crypto-auth/client/react`.
 
 ## Em um projeto FluxStack
 
@@ -86,7 +86,7 @@ Se usar o `AuthMiddleware` direto, passe o **corpo cru** (`rawBody`) ou o `reque
 
 ### A chave do usuário
 
-O cliente guarda a chave em memória, e um reload cria outra. Para mantê-la, use `new CryptoAuthClient({ storage: 'sessionStorage' })` (no React, `<AuthProvider config={{ storage: 'sessionStorage' }}>`) ou deixe o usuário levar a sua com `exportPrivateKey()` e `importPrivateKey()`. `clearKeys()` é o logout.
+O cliente guarda a chave em memória, e um reload cria outra. Para mantê-la, use `new CryptoAuthClient({ storage: 'sessionStorage' })` (no React, `<AuthProvider config={{ storage: 'sessionStorage' }}>`, de `@fluxstack/plugin-crypto-auth/client/react`) ou deixe o usuário levar a sua com `exportPrivateKey()` e `importPrivateKey()`. `clearKeys()` é o logout.
 
 ### Live Components
 
@@ -139,7 +139,7 @@ O formato completo, o handshake dos Live Components, o armazenamento da chave e 
 bun install
 bun run test
 bun run typecheck
-bun run build       # dist/; roda sozinho antes do npm publish
+bun run build       # dist/; roda sozinho antes dos testes, do npm pack e do npm publish
 ```
 
 ## Licença
