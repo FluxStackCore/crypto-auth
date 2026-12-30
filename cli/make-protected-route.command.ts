@@ -1,6 +1,5 @@
 /**
- * CLI Command: make:protected-route
- * Gera rotas protegidas automaticamente
+ * Gera um arquivo de rotas protegidas: `bunx crypto-auth-route <nome>` (ver ./bin.ts).
  */
 
 import { writeFileSync, existsSync, mkdirSync } from 'fs'
@@ -30,16 +29,16 @@ export interface CliCommand {
 }
 
 const ROUTE_TEMPLATES = {
-  required: (name: string, pascalName: string) => `/**
+  required: (name: string, pascalName: string, routes: string) => `/**
  * ${pascalName} Routes
  * 🔒 Autenticação obrigatória
- * Auto-gerado pelo comando: flux crypto-auth:make:route ${name} --auth required
+ * Auto-gerado pelo comando: bunx crypto-auth-route ${name} --auth required
  */
 
 import { Elysia, t } from 'elysia'
 import { cryptoAuthRequired, getCryptoAuthUser } from '@fluxstack/plugin-crypto-auth/server'
 
-export const ${name}Routes = new Elysia({ prefix: '/${name}' })
+export const ${routes} = new Elysia({ prefix: '/${name}' })
 
   // ========================================
   // 🔒 ROTAS PROTEGIDAS (autenticação obrigatória)
@@ -77,13 +76,12 @@ export const ${name}Routes = new Elysia({ prefix: '/${name}' })
       // POST /api/${name}
       .post('/', ({ request, body }) => {
         const user = getCryptoAuthUser(request)!
-        const data = body as any
 
         return {
           success: true,
           message: '${pascalName} criado com sucesso',
           createdBy: user.publicKey.substring(0, 8) + '...',
-          data
+          data: body
         }
       }, {
         body: t.Object({
@@ -95,14 +93,13 @@ export const ${name}Routes = new Elysia({ prefix: '/${name}' })
       // PUT /api/${name}/:id
       .put('/:id', ({ request, params, body }) => {
         const user = getCryptoAuthUser(request)!
-        const data = body as any
 
         return {
           success: true,
           message: '${pascalName} atualizado',
           id: params.id,
           updatedBy: user.publicKey.substring(0, 8) + '...',
-          data
+          data: body
         }
       }, {
         body: t.Object({
@@ -124,16 +121,16 @@ export const ${name}Routes = new Elysia({ prefix: '/${name}' })
   )
 `,
 
-  admin: (name: string, pascalName: string) => `/**
+  admin: (name: string, pascalName: string, routes: string) => `/**
  * ${pascalName} Routes
  * 👑 Apenas administradores
- * Auto-gerado pelo comando: flux crypto-auth:make:route ${name} --auth admin
+ * Auto-gerado pelo comando: bunx crypto-auth-route ${name} --auth admin
  */
 
 import { Elysia, t } from 'elysia'
 import { cryptoAuthAdmin, getCryptoAuthUser } from '@fluxstack/plugin-crypto-auth/server'
 
-export const ${name}Routes = new Elysia({ prefix: '/${name}' })
+export const ${routes} = new Elysia({ prefix: '/${name}' })
 
   // ========================================
   // 👑 ROTAS ADMIN (apenas administradores)
@@ -156,13 +153,12 @@ export const ${name}Routes = new Elysia({ prefix: '/${name}' })
       // POST /api/${name}
       .post('/', ({ request, body }) => {
         const user = getCryptoAuthUser(request)!
-        const data = body as any
 
         return {
           success: true,
           message: '${pascalName} criado pelo admin',
           admin: user.publicKey.substring(0, 8) + '...',
-          data
+          data: body
         }
       }, {
         body: t.Object({
@@ -184,16 +180,16 @@ export const ${name}Routes = new Elysia({ prefix: '/${name}' })
   )
 `,
 
-  optional: (name: string, pascalName: string) => `/**
+  optional: (name: string, pascalName: string, routes: string) => `/**
  * ${pascalName} Routes
  * 🌓 Autenticação opcional
- * Auto-gerado pelo comando: flux crypto-auth:make:route ${name} --auth optional
+ * Auto-gerado pelo comando: bunx crypto-auth-route ${name} --auth optional
  */
 
 import { Elysia } from 'elysia'
 import { cryptoAuthOptional, getCryptoAuthUser } from '@fluxstack/plugin-crypto-auth/server'
 
-export const ${name}Routes = new Elysia({ prefix: '/${name}' })
+export const ${routes} = new Elysia({ prefix: '/${name}' })
 
   // ========================================
   // 🌐 ROTA PÚBLICA
@@ -231,15 +227,15 @@ export const ${name}Routes = new Elysia({ prefix: '/${name}' })
   )
 `,
 
-  public: (name: string, pascalName: string) => `/**
+  public: (name: string, pascalName: string, routes: string) => `/**
  * ${pascalName} Routes
  * 🌐 Totalmente público
- * Auto-gerado pelo comando: flux crypto-auth:make:route ${name} --auth public
+ * Auto-gerado pelo comando: bunx crypto-auth-route ${name} --auth public
  */
 
 import { Elysia } from 'elysia'
 
-export const ${name}Routes = new Elysia({ prefix: '/${name}' })
+export const ${routes} = new Elysia({ prefix: '/${name}' })
 
   // ========================================
   // 🌐 ROTAS PÚBLICAS
@@ -309,10 +305,10 @@ export const makeProtectedRouteCommand: CliCommand = {
   ],
 
   examples: [
-    'flux crypto-auth:make:route posts',
-    'flux crypto-auth:make:route admin --auth admin',
-    'flux crypto-auth:make:route feed --auth optional',
-    'flux crypto-auth:make:route articles --auth required --force'
+    'bunx crypto-auth-route posts',
+    'bunx crypto-auth-route admin --auth admin',
+    'bunx crypto-auth-route feed --auth optional',
+    'bunx crypto-auth-route articles --auth required --force'
   ],
 
   handler: async (args, options, context) => {
@@ -324,9 +320,16 @@ export const makeProtectedRouteCommand: CliCommand = {
     }
 
     // Validar nome
-    if (!/^[a-z][a-z0-9-]*$/.test(name)) {
+    if (!/^[a-z][a-z0-9-]*$/.test(name ?? '')) {
+      process.exitCode = 1
       console.error('Nome invalido. Use apenas letras minusculas, numeros e hifens.')
       console.error('   Exemplos validos: posts, my-posts, user-settings')
+      return
+    }
+
+    if (!Object.hasOwn(ROUTE_TEMPLATES, auth)) {
+      process.exitCode = 1
+      console.error(`Tipo invalido: ${auth}. Use ${Object.keys(ROUTE_TEMPLATES).join(', ')}.`)
       return
     }
 
@@ -337,6 +340,7 @@ export const makeProtectedRouteCommand: CliCommand = {
 
     // Verificar se arquivo existe
     if (existsSync(filePath) && !force) {
+      process.exitCode = 1
       console.error(`Arquivo ja existe: ${filePath}`)
       console.error('   Use --force para sobrescrever')
       return
@@ -349,7 +353,8 @@ export const makeProtectedRouteCommand: CliCommand = {
 
     // Gerar código
     const template = ROUTE_TEMPLATES[auth]
-    const code = template(name, pascalName)
+    const routesName = `${pascalName.charAt(0).toLowerCase()}${pascalName.slice(1)}Routes`
+    const code = template(name, pascalName, routesName)
 
     // Escrever arquivo
     writeFileSync(filePath, code, 'utf-8')
@@ -361,10 +366,10 @@ export const makeProtectedRouteCommand: CliCommand = {
     // Instruções de uso
     console.log(`\nProximos passos:`)
     console.log(`\n1. Importar a rota em app/server/routes/index.ts:`)
-    console.log(`   import { ${name}Routes } from './${name}.routes'`)
+    console.log(`   import { ${routesName} } from './${name}.routes'`)
     console.log(`\n2. Registrar no apiRoutes:`)
     console.log(`   export const apiRoutes = new Elysia({ prefix: '/api' })`)
-    console.log(`     .use(${name}Routes)`)
+    console.log(`     .use(${routesName})`)
     console.log(`\n3. Rotas disponiveis:`)
 
     const routes = {
