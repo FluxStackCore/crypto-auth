@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## 1.2.0 — 2026-12-30
 
 ### Adicionado
 - `cryptoAuthPlugin`, para registrar com `.use()` no FluxStack. Com ele, `new CryptoAuthLiveProvider()`
