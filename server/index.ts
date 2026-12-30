@@ -6,6 +6,7 @@ export { CryptoAuthService } from './CryptoAuthService'
 export type { AuthResult, CryptoAuthConfig } from './CryptoAuthService'
 export { createCryptoAuthService } from './createCryptoAuthService'
 export type { CryptoAuthServiceFactoryConfig } from './createCryptoAuthService'
+export { cryptoAuthPlugin } from './plugin'
 export { RateLimiter } from './RateLimiter'
 export type { RateLimiterOptions } from './RateLimiter'
 

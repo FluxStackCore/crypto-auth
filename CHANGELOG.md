@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Adicionado
+- `cryptoAuthPlugin`, para registrar com `.use()` no FluxStack. Com ele, `new CryptoAuthLiveProvider()`
+  dispensa o serviço. `CRYPTO_AUTH_ENABLED=false` passa a valer: as rotas protegidas recusam todos.
+- `bunx crypto-auth-route <nome>` gera um arquivo de rotas. O comando `flux crypto-auth:make:route`, que
+  aparecia nos exemplos, nunca chegou à CLI do FluxStack.
+- `restoreKeys()` no cliente: a chave em uso ou a guardada, sem criar outra.
+- Aceita `@fluxstack/live` 0.12.
+
+### Corrigido
+- `AuthProvider` e `LoginButton` não achavam a chave guardada em `sessionStorage` ao recarregar a página.
+- Aba duplicada com `sessionStorage` tinha os primeiros pedidos recusados como repetidos. O nonce agora é de
+  cada instância do cliente. **Atenção:** o servidor precisa ser 1.1.0 ou mais novo.
+- `auth.fetch` perdia headers passados como `Headers` e recusava `FormData`, `URLSearchParams` e bytes.
+  **Atenção:** para enviar arquivos, atualize cliente e servidor; texto e JSON não mudam. Sem corpo, não
+  envia mais `Content-Type`.
+- Rota gerada com hífen no nome (`my-posts`) não compilava.
+
 ## 1.1.0 — 2026-12-27
 
 ### Segurança

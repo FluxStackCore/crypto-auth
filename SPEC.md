@@ -26,7 +26,8 @@ Mensagem canônica assinada (cliente e servidor **idênticos** — `shared/canon
 
 ```
 canonical = METHOD:pathname+search:body      (host EXCLUÍDO; query e body INCLUÍDOS;
-                                              ":" em pathname+search vira "%3A")
+                                              ":" em pathname+search vira "%3A";
+                                              corpo que não é UTF-8 vira "sha256:<hex>")
 fullMessage = `${publicKey}:${timestamp}:${nonce}:${canonical}`
 signature   = ed25519.sign(fullMessage, privateKey)
 ```
@@ -43,8 +44,8 @@ adulterados** após assinar (MITM forgery bloqueado).
 e cleanup frágil.)
 
 - O `nonce` é um **counter monotônico** (inteiro crescente) por chave pública.
-  - Cliente: `nextCounter()` — denso (+1), ancorado em `Date.now()` na 1ª request /
-    após reset de storage (sobrevive a reset sem o servidor rejeitar).
+  - Cliente: `nextCounter()` — denso (+1), a partir de um inteiro sorteado (52 bits) por
+    instância. Não vai para o storage: a aba duplicada o copiaria e repetiria os números.
 - Servidor (`CryptoAuthService`): por chave, mantém até `MAX_LANES` **sequências**
   `{ lowest, highest, seen, maxTimestamp }`, uma por aparelho/aba. A mesma chave em dois
   aparelhos gera contagens distantes, e uma não pode invalidar a outra.
@@ -72,8 +73,8 @@ intercambiável** com uma de request HTTP (o `message` difere).
 
 ```ts
 // client
-const creds = cryptoAuthClient.getLiveAuthCredentials() // {publicKey, signature, timestamp, nonce}
-// → passar como credentials ao conectar o Live client
+// uma função: cada conexão (e reconexão) precisa de uma assinatura nova
+<LiveComponentsProvider auth={() => cryptoAuthClient.getLiveAuthCredentials()}>
 
 // server
 new CryptoAuthLiveProvider(service)  // exige publicKey+signature+timestamp+nonce; valida via sliding window
@@ -97,9 +98,7 @@ Com `allowUnregisteredKeys=false`, só `adminKeys` + `registeredKeys` são aceit
 - **Rotação de chaves do client** — hoje o par é estático por sessão; um
   `rotateKeys()` periódico limitaria o estrago de um vazamento.
 - **`rateLimitPerMinute`** — implementado na v1.1.0 (janela deslizante em memória, por chave; ver README).
-- **Persistência do counter** — em `memory` storage o counter reinicia a cada reload
-  (ancorado no tempo, então funciona, mas não é estritamente sequencial entre sessões).
-- **Packaging** — aceita `@fluxstack/live` 0.10 e 0.11; manter alinhado ao monorepo.
+- **Packaging** — aceita `@fluxstack/live` 0.10 a 0.12; manter alinhado ao monorepo.
 
 ## 8. Status de segurança (auditoria 2026-06-10)
 

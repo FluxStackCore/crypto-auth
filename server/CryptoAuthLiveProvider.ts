@@ -10,15 +10,13 @@ import type {
   LiveAuthContext,
 } from '@fluxstack/live'
 import { AuthenticatedContext, ANONYMOUS_CONTEXT } from '@fluxstack/live'
+import { findAuthService } from './middlewares/helpers'
 import { LIVE_AUTH_MESSAGE } from '../shared/canonicalMessage'
 
 export class CryptoAuthLiveProvider implements LiveAuthProvider {
   readonly name = 'crypto-auth'
-  private authService: CryptoAuthService
-
-  constructor(authService: CryptoAuthService) {
-    this.authService = authService
-  }
+  /** Sem argumento, usa o serviço criado pelo `cryptoAuthPlugin`. */
+  constructor(private readonly authService?: CryptoAuthService) {}
 
   async authenticate(credentials: LiveAuthCredentials): Promise<LiveAuthContext | null> {
     const { publicKey, signature, timestamp, nonce } = credentials
@@ -30,7 +28,10 @@ export class CryptoAuthLiveProvider implements LiveAuthProvider {
       return null
     }
 
-    const result = await this.authService.validateRequest({
+    const service: CryptoAuthService | undefined = this.authService ?? findAuthService()
+    if (!service) return null
+
+    const result = await service.validateRequest({
       publicKey: publicKey as string,
       timestamp: timestamp as number,
       nonce: nonce as string,

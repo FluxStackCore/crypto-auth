@@ -3,6 +3,7 @@
  * Funções compartilhadas para validação de autenticação
  */
 
+import type { CryptoAuthService } from '../CryptoAuthService'
 import { canonicalMessage, signableBody } from '../../shared/canonicalMessage'
 
 /**
@@ -33,11 +34,16 @@ export interface Logger {
   error(message: string, meta?: any): void
 }
 
+/** O serviço criado pelo `cryptoAuthPlugin`, ou posto pelo app em `globalThis`. */
+export function findAuthService(): CryptoAuthService | undefined {
+  return (globalThis as { cryptoAuthService?: CryptoAuthService }).cryptoAuthService
+}
+
 /**
  * Get auth service from global
  */
-export function getAuthService() {
-  const service = (global as any).cryptoAuthService
+export function getAuthService(): CryptoAuthService {
+  const service = findAuthService()
   if (!service) {
     throw new Error('CryptoAuthService not initialized. Make sure crypto-auth plugin is loaded.')
   }

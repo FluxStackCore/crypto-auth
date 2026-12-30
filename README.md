@@ -16,7 +16,30 @@ bun add @fluxstack/plugin-crypto-auth @fluxstack/config @fluxstack/live elysia @
 
 `react` só é necessário para os componentes de `@fluxstack/plugin-crypto-auth/client`.
 
-## Uso
+## Em um projeto FluxStack
+
+```bash
+bun run cli plugin:add @fluxstack/plugin-crypto-auth
+```
+
+Registre em `app/server/index.ts`:
+
+```ts
+import { cryptoAuthPlugin } from '@fluxstack/plugin-crypto-auth'
+
+const framework = new FluxStackFramework()
+  .use(cryptoAuthPlugin)
+```
+
+O plugin prepara a conferência das assinaturas, mas não fecha rota nenhuma: cada arquivo de rotas escolhe o seu middleware. Para começar com um pronto:
+
+```bash
+bunx crypto-auth-route posts --auth required   # ou admin, optional, public
+```
+
+Ele cria `app/server/routes/posts.routes.ts` e mostra como registrar. Para tirar o plugin, apague primeiro o que o importa e depois rode `bun run cli plugin:remove @fluxstack/plugin-crypto-auth`.
+
+## Em qualquer app Elysia
 
 No servidor:
 
@@ -39,7 +62,9 @@ const app = new Elysia()
   .listen(3000)
 ```
 
-No navegador, troque `fetch` pelo do cliente:
+## No navegador
+
+Troque `fetch` pelo do cliente:
 
 ```ts
 import { CryptoAuthClient } from '@fluxstack/plugin-crypto-auth/client'
@@ -47,6 +72,8 @@ import { CryptoAuthClient } from '@fluxstack/plugin-crypto-auth/client'
 const auth = new CryptoAuthClient() // cria o par de chaves
 const resposta = await auth.fetch('/api/perfil') // vai assinado
 ```
+
+Os headers e corpos são os do `fetch`: `Headers`, `FormData` com arquivos, `URLSearchParams`. Texto sai como `application/json`, a menos que você passe outro `Content-Type`.
 
 | Middleware | Deixa passar |
 |---|---|
@@ -59,11 +86,19 @@ Se usar o `AuthMiddleware` direto, passe o **corpo cru** (`rawBody`) ou o `reque
 
 ### A chave do usuário
 
-O cliente guarda a chave em memória, e um reload cria outra. Para mantê-la, use `new CryptoAuthClient({ storage: 'sessionStorage' })` ou deixe o usuário levar a sua com `exportPrivateKey()` e `importPrivateKey()`. `clearKeys()` é o logout.
+O cliente guarda a chave em memória, e um reload cria outra. Para mantê-la, use `new CryptoAuthClient({ storage: 'sessionStorage' })` (no React, `<AuthProvider config={{ storage: 'sessionStorage' }}>`) ou deixe o usuário levar a sua com `exportPrivateKey()` e `importPrivateKey()`. `clearKeys()` é o logout.
 
 ### Live Components
 
-No servidor, registre `new CryptoAuthLiveProvider(service)` com `liveServer.useAuth(...)`; em um projeto FluxStack, com `registerAuthProvider(...)` de `@core/server/live`. No navegador, autentique a conexão com as credenciais de `auth.getLiveAuthCredentials()`.
+No servidor, registre `new CryptoAuthLiveProvider(service)` com `liveServer.useAuth(...)`. Em um projeto FluxStack com o plugin registrado, basta `registerAuthProvider(new CryptoAuthLiveProvider())`, de `@core/server/live`.
+
+No navegador, passe uma **função**:
+
+```tsx
+<LiveComponentsProvider auth={() => auth.getLiveAuthCredentials()}>
+```
+
+Cada assinatura vale uma vez só, e a conexão pode cair e voltar: com a função, cada conexão leva uma assinatura nova. Um objeto pronto só serve para a primeira. A função exige `@fluxstack/live-client` e `@fluxstack/live-react` 0.12 ou mais novos.
 
 ## O que é assinado
 
@@ -71,7 +106,7 @@ No servidor, registre `new CryptoAuthLiveProvider(service)` com `liveServer.useA
 publicKey:timestamp:nonce:METHOD:path+query:body
 ```
 
-Os `:` da URL entram como `%3A`. O servidor confere a assinatura, a idade do pedido e o nonce, um número que só cresce, com uma janela para os que chegam fora de ordem. Um pedido copiado não é aceito de novo.
+Os `:` da URL entram como `%3A`, e um corpo que não é texto entra como `sha256:<hash>`. O servidor confere a assinatura, a idade do pedido e o nonce, um número que só cresce em cada aba, com uma janela para os que chegam fora de ordem. Um pedido copiado não é aceito de novo.
 
 O formato completo, o handshake dos Live Components, o armazenamento da chave e a autorização estão no **[SPEC.md](./SPEC.md)**.
 
@@ -79,6 +114,7 @@ O formato completo, o handshake dos Live Components, o armazenamento da chave e 
 
 | Variável | Padrão | Para que serve |
 |---|---|---|
+| `CRYPTO_AUTH_ENABLED` | `true` | `false`: o plugin não confere assinaturas, e as rotas protegidas recusam todos |
 | `CRYPTO_AUTH_ALLOW_UNREGISTERED_KEYS` | `true` | Aceita qualquer chave válida |
 | `CRYPTO_AUTH_REGISTERED_KEYS` | `[]` | Chaves aceitas quando a opção acima é `false` |
 | `CRYPTO_AUTH_ADMIN_KEYS` | `[]` | Chaves com `admin`, `read`, `write` e `delete` |
