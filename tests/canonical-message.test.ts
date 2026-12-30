@@ -4,7 +4,7 @@
  * message differently (body/query escaping the signature).
  */
 import { describe, test, expect } from 'vitest'
-import { canonicalMessage, toPathWithQuery, serializeBody } from '../shared/canonicalMessage'
+import { canonicalMessage, serializeBody, toPathWithQuery, signableBody } from '../shared/canonicalMessage'
 
 describe('canonicalMessage', () => {
   test('absolute and relative URLs reduce to the same path+query', () => {
@@ -60,5 +60,20 @@ describe('canonicalMessage', () => {
     expect(serializeBody({ a: 1 })).toBe('{"a":1}')
     expect(serializeBody('s')).toBe('s')
     expect(serializeBody(undefined)).toBe('')
+  })
+})
+
+describe('signableBody', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text)
+
+  test('texto fica como está; arquivo vira hash', () => {
+    expect(signableBody(bytes('{"a":"é"}'))).toBe('{"a":"é"}')
+    expect(signableBody(new Uint8Array([255]))).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(signableBody(new Uint8Array([255]))).not.toBe(signableBody(new Uint8Array([254])))
+  })
+
+  test('um texto igual ao hash de um arquivo não tem a mesma assinatura', () => {
+    const signed = signableBody(new Uint8Array([255]))
+    expect(signableBody(bytes(signed))).not.toBe(signed)
   })
 })

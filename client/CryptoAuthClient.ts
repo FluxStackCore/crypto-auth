@@ -11,7 +11,7 @@
 
 import { ed25519 } from '@noble/curves/ed25519'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
-import { canonicalMessage, LIVE_AUTH_MESSAGE } from '../shared/canonicalMessage'
+import { canonicalMessage, LIVE_AUTH_MESSAGE, signableBody } from '../shared/canonicalMessage'
 
 export interface KeyPair {
   publicKey: string
@@ -27,6 +27,18 @@ export interface AuthConfig {
 export interface SignedRequestOptions extends RequestInit {
   skipAuth?: boolean
 }
+
+/** Os bytes que vão sair e o tipo que o `fetch` daria a eles; texto sai como JSON. */
+async function readBody(body: BodyInit | null | undefined) {
+  if (body === null || body === undefined) return undefined
+  const sent = new Response(body)
+  const type = typeof body === 'string' ? 'application/json' : sent.headers.get('Content-Type')
+  return { type, bytes: new Uint8Array(await sent.arrayBuffer()) }
+}
+
+/** Endereço relativo é resolvido pela página, como o `fetch` faz. */
+const absoluteUrl = (url: string | URL): string =>
+  typeof location === 'undefined' ? String(url) : new URL(url, location.href).href
 
 export class CryptoAuthClient {
   private keys: KeyPair | null = null
@@ -94,43 +106,26 @@ export class CryptoAuthClient {
   }
 
   /**
-   * Fazer requisição autenticada com assinatura
+   * O `fetch` do navegador, com o pedido assinado. Aceita os mesmos headers e corpos.
    */
-  async fetch(url: string, options: SignedRequestOptions = {}): Promise<Response> {
-    const { skipAuth = false, ...fetchOptions } = options
+  async fetch(url: string | URL, options: SignedRequestOptions = {}): Promise<Response> {
+    const { skipAuth = false, ...init } = options
+    if (skipAuth) return fetch(url, init)
 
-    if (skipAuth) {
-      return fetch(url, fetchOptions)
-    }
+    const headers = new Headers(init.headers)
+    const body = await readBody(init.body)
+    if (body && !headers.has('Content-Type') && body.type) headers.set('Content-Type', body.type)
 
-    if (!this.keys) {
-      this.initialize()
-    }
-
-    if (!this.keys) {
-      throw new Error('Chaves não inicializadas')
-    }
-
-    // Preparar dados de autenticação
+    const { publicKey } = this.keys ?? this.initialize()
     const timestamp = Date.now()
     const nonce = this.nextCounter()
-    const message = this.buildMessage(fetchOptions.method || 'GET', url, fetchOptions.body)
-    const signature = this.signMessage(message, timestamp, nonce)
+    const message = canonicalMessage(init.method || 'GET', absoluteUrl(url), body && signableBody(body.bytes))
+    headers.set('x-public-key', publicKey)
+    headers.set('x-timestamp', String(timestamp))
+    headers.set('x-nonce', nonce)
+    headers.set('x-signature', this.signMessage(message, timestamp, nonce))
 
-    // Adicionar headers de autenticação
-    const headers = {
-      'Content-Type': 'application/json',
-      ...fetchOptions.headers,
-      'x-public-key': this.keys.publicKey,
-      'x-timestamp': timestamp.toString(),
-      'x-nonce': nonce,
-      'x-signature': signature
-    }
-
-    return fetch(url, {
-      ...fetchOptions,
-      headers
-    })
+    return fetch(url, { ...init, headers, ...(body && { body: body.bytes }) })
   }
 
   /**
@@ -246,14 +241,6 @@ export class CryptoAuthClient {
     const signature = ed25519.sign(messageBytes, privateKeyBytes)
 
     return bytesToHex(signature)
-  }
-
-  /**
-   * Construir mensagem para assinatura (formato canônico compartilhado com o
-   * servidor — inclui method, path+query e body). Ver shared/canonicalMessage.ts.
-   */
-  private buildMessage(method: string, url: string, body?: BodyInit | null): string {
-    return canonicalMessage(method, url, body as unknown)
   }
 
   /**

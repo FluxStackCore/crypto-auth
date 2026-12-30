@@ -3,7 +3,7 @@
  * Funções compartilhadas para validação de autenticação
  */
 
-import { canonicalMessage } from '../../shared/canonicalMessage'
+import { canonicalMessage, signableBody } from '../../shared/canonicalMessage'
 
 /**
  * Helper to safely parse request.url which might be relative or absolute
@@ -98,7 +98,8 @@ export function extractAuthHeaders(request: Request): AuthHeaders | null {
 }
 
 /**
- * Lê o body cru sem consumir o stream original (clone). Métodos sem body → ''.
+ * O corpo cru, na forma em que entra na assinatura (ver `signableBody`), sem consumir o
+ * stream original (clone). Métodos sem body → ''.
  *
  * Lança se o body já foi consumido: tratá-lo como vazio aceitaria uma assinatura
  * feita sobre '' para qualquer conteúdo.
@@ -107,7 +108,7 @@ export async function readRawBody(request: Request): Promise<string> {
   if (request.bodyUsed) {
     throw new Error('Request body already consumed: pass the raw body to verify the signature')
   }
-  return request.clone().text()
+  return signableBody(new Uint8Array(await request.clone().arrayBuffer()))
 }
 
 /**

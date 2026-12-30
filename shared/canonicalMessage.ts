@@ -14,10 +14,14 @@
  *    varies by proxy/origin and is not security-relevant to the route identity.
  *    A `:` in it is written as `%3A`, so the next `:` always starts the body:
  *    otherwise `/pay?to=bob:100` and `/pay?to=bob` + body `100` would sign alike
- *  - body serialized deterministically (string as-is; object via JSON.stringify)
+ *  - body: text as-is; bytes that are not valid UTF-8 (a file) as `sha256:<hex>`,
+ *    because different bytes would decode to the same text (see `signableBody`)
  *
  * Keep this the single source of truth — never reconstruct the message ad hoc.
  */
+
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils'
 
 /**
  * Fixed message signed during the Live Components (WebSocket) handshake.
@@ -45,6 +49,19 @@ export function toPathWithQuery(url: string): string {
       return url // last resort: use as-is
     }
   }
+}
+
+const HASH_PREFIX = 'sha256:'
+
+/** O corpo como entra na assinatura. Texto que imita um hash também vira hash: um não passa pelo outro. */
+export function signableBody(bytes: Uint8Array): string {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    if (!text.startsWith(HASH_PREFIX)) return text
+  } catch {
+    // Não é texto
+  }
+  return HASH_PREFIX + bytesToHex(sha256(bytes))
 }
 
 /** Serialize a request body deterministically for signing. */
