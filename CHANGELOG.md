@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 — 2027-01-01
+
+### Mudou
+- Aceita o `@fluxstack/live` 0.14.
+
 ## 1.3.0 — 2026-12-30
 
 ### Mudou
