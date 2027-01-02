@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2 — 2027-01-02
+
+### Corrigido
+- `npm install` falhava num projeto com o `@fluxstack/live` 0.15 (`ERESOLVE`). Agora aceita qualquer `0.x` a partir da 0.10.
+
 ## 1.3.1 — 2027-01-01
 
 ### Mudou
